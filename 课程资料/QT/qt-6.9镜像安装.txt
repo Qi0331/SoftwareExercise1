@@ -1,0 +1,4 @@
+qt-online-installer-windows-x64-4.11.0.exe --mirror https://mirrors.ustc.edu.cn/qtproject             //  中科院大学镜像，  这安装正常
+qt-online-installer-windows-x64-4.11.0.exe --mirror https://mirrors.zju.edu.cn/qt                         //  浙江大学镜像，      这安装正常
+qt-online-installer-windows-x64-4.11.0.exe --mirror https://mirrors.tuna.tsinghua.edu.cn/qt         //  清华大学镜像         安装出错 XXX
+qt-online-installer-windows-x64-4.11.0.exe --mirror https://mirrors.aliyun.com/qt                         //  阿里云镜像            安装出错 XXX
