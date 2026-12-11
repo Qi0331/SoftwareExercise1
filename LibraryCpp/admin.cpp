@@ -212,15 +212,12 @@ class Admin : public QMainWindow {
             for(const auto &v:snapshot["types"].toArray()) { auto t=v.toArray(); names<<t[1].toString(); ids<<QString::number(t[0].toInt()); }
             fields={{"name","读者账号",{}},{"password","初始密码",{}},{"type_id","读者类别",names.value(0),names,ids}};
         } else if(op=="types") {
-            auto types=snapshot["types"].toArray();
-            QStringList names,ids;
-            for(const auto &v:types) { auto t=v.toArray(); names<<t[1].toString(); ids<<QString::number(t[0].toInt()); }
-            auto first=types.isEmpty()?QJsonArray{}:types.first().toArray();
-            fields={{"id","读者类别",names.value(0),names,ids},
-                    {"max_books","借阅上限（册）",first.at(2).toVariant().toString()},
-                    {"loan_days","借期（天）",first.at(3).toVariant().toString()},
-                    {"renew_count","续借次数",first.at(4).toVariant().toString()},
-                    {"renew_days","续借延长（天）",first.at(5).toVariant().toString()}};
+            auto row=currentRow();
+            data["id"]=row[0].toString().toInt();
+            fields={{"max_books","借阅上限（册）",row[2].toString()},
+                    {"loan_days","借期（天）",row[3].toString()},
+                    {"renew_count","续借次数",row[4].toString()},
+                    {"renew_days","续借延长（天）",row[5].toString()}};
         } else {
             auto row=currentRow();
             data["id"]=row[0].toString().toInt();
@@ -411,7 +408,7 @@ public:
 
         QStringList typeCols{"编号","读者类别","借阅上限","借期（天）","续借次数","续借天数"};
         stack->addWidget(tablePage("types","读者类别",typeCols,{"0"},
-            {{"types","修改类别"}}));
+            {{"sel:types","修改类别"}}));
 
         stack->addWidget(tablePage("stats","热门借阅排行 · 全部时间",
             {"书名","ISBN","累计借阅次数"},{},{}));

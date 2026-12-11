@@ -68,10 +68,6 @@
     }
     return r.id;
   };
-  const bookIdByTitle = (title) => {
-    const b = BOOKS.find((x) => x.title === title);
-    return b ? b.id : 0;
-  };
   const dayOnly = (v) => (v ? String(v).slice(0, 10) : null);
 
   function applyServerView(view) {
@@ -118,13 +114,13 @@
     BOOKS.splice(0, BOOKS.length, ...mapped);
 
     state.loans = (view.loans || []).map((l) => ({
-      id: Number(l[0]), reader: ensureReader(l[1]), book: bookIdByTitle(l[2]),
+      id: Number(l[0]), reader: ensureReader(l[1]), book: Number(l[10]),
       copy: Number(l[3]), borrowed: dayOnly(l[4]), due: dayOnly(l[5]),
       returned: dayOnly(l[6]), renewals: Number(l[7] || 0),
       fine: Number(l[9] || 0)
     }));
     state.holds = (view.holds || []).map((h) => ({
-      id: Number(h[0]), reader: ensureReader(h[1]), book: bookIdByTitle(h[2]),
+      id: Number(h[0]), reader: ensureReader(h[1]), book: Number(h[5]),
       copy: h[3] === null || h[3] === undefined ? null : Number(h[3]),
       expires: dayOnly(h[4]), created: "—"
     }));

@@ -131,8 +131,8 @@ Object execute(const Object &p) {
         out["books"]=rows("SELECT b.id,b.isbn,b.title,b.author,COUNT(c.id),COUNT(CASE WHEN l.id IS NULL AND h.id IS NULL THEN c.id END),b.category,b.publisher,b.pub_year,b.active FROM books b LEFT JOIN copies c ON c.book=b.id LEFT JOIN loans l ON l.active_copy=c.id LEFT JOIN holds h ON h.copy=c.id GROUP BY b.id ORDER BY b.id");
         QString filter=session.admin?"":" WHERE u.id=?";
         QVariantList args=session.admin?QVariantList{}:QVariantList{user};
-        out["loans"]=rows("SELECT l.id,u.name,b.title,c.id,DATE_FORMAT(l.borrowed,'%Y-%m-%d %H:%i'),DATE_FORMAT(l.due,'%Y-%m-%d %H:%i'),DATE_FORMAT(l.returned,'%Y-%m-%d %H:%i'),l.renewals,CASE WHEN returned IS NOT NULL THEN '已归还' WHEN due<NOW() THEN '已逾期' WHEN due<=TIMESTAMPADD(DAY,3,NOW()) THEN '即将到期' ELSE '借阅中' END,l.fine FROM loans l JOIN copies c ON c.id=l.copy JOIN books b ON b.id=c.book JOIN users u ON u.id=l.reader"+filter+" ORDER BY l.id DESC",args);
-        out["holds"]=rows("SELECT h.id,u.name,b.title,h.copy,DATE_FORMAT(h.expires,'%Y-%m-%d %H:%i') FROM holds h JOIN users u ON u.id=h.reader JOIN books b ON b.id=h.book"+filter+" ORDER BY h.id",args);
+        out["loans"]=rows("SELECT l.id,u.name,b.title,c.id,DATE_FORMAT(l.borrowed,'%Y-%m-%d %H:%i'),DATE_FORMAT(l.due,'%Y-%m-%d %H:%i'),DATE_FORMAT(l.returned,'%Y-%m-%d %H:%i'),l.renewals,CASE WHEN returned IS NOT NULL THEN '已归还' WHEN due<NOW() THEN '已逾期' WHEN due<=TIMESTAMPADD(DAY,3,NOW()) THEN '即将到期' ELSE '借阅中' END,l.fine,b.id FROM loans l JOIN copies c ON c.id=l.copy JOIN books b ON b.id=c.book JOIN users u ON u.id=l.reader"+filter+" ORDER BY l.id DESC",args);
+        out["holds"]=rows("SELECT h.id,u.name,b.title,h.copy,DATE_FORMAT(h.expires,'%Y-%m-%d %H:%i'),b.id FROM holds h JOIN users u ON u.id=h.reader JOIN books b ON b.id=h.book"+filter+" ORDER BY h.id",args);
         out["copies"]=rows("SELECT c.id,c.book,CASE WHEN l.id IS NOT NULL THEN 'borrowed' WHEN h.id IS NOT NULL THEN 'held' ELSE 'available' END FROM copies c LEFT JOIN loans l ON l.active_copy=c.id LEFT JOIN holds h ON h.copy=c.id ORDER BY c.id");
         out["me"]=rows("SELECT u.name,rt.name,rt.max_books,rt.loan_days,rt.renew_count,rt.renew_days,rt.fine_per_day FROM users u JOIN reader_types rt ON rt.id=u.type_id WHERE u.id=?",{user});
         if(session.admin) {
@@ -142,7 +142,17 @@ Object execute(const Object &p) {
         }
         return out;
     }
-    if(session.admin) {
+    if(op=="return") {
+        QString sql="UPDATE loans l JOIN users u ON u.id=l.reader JOIN reader_types rt ON rt.id=u.type_id "
+                    "SET l.returned=NOW(),l.fine=GREATEST(DATEDIFF(NOW(),l.due),0)*rt.fine_per_day "
+                    "WHERE l.id=? AND l.returned IS NULL";
+        QVariantList args{number(p,"id")};
+        if(!session.admin) {
+            sql+=" AND l.reader=?";
+            args.append(user);
+        }
+        if(query(sql,args).numRowsAffected()!=1) throw Failure{"找不到可归还的借阅记录"};
+    } else if(session.admin) {
         if(op=="book") {
             query("INSERT INTO books(isbn,title,author,category,publisher,pub_year) VALUES(?,?,?,?,?,?) "
                   "ON DUPLICATE KEY UPDATE title=VALUES(title),author=VALUES(author),category=VALUES(category),publisher=VALUES(publisher),pub_year=VALUES(pub_year)",
@@ -160,9 +170,9 @@ Object execute(const Object &p) {
                 throw Failure{"该读者还有未归还的图书，不能注销"};
             query("UPDATE users SET active=? WHERE id=? AND role='reader'",{op=="useron"?1:0,uid});
         } else if(op=="types") {
-            query("UPDATE reader_types SET max_books=?,loan_days=?,renew_count=?,renew_days=?,fine_per_day=? WHERE id=?",
+            query("UPDATE reader_types SET max_books=?,loan_days=?,renew_count=?,renew_days=?,fine_per_day=COALESCE(?,fine_per_day) WHERE id=?",
                   {number(p,"max_books",3650),number(p,"loan_days",3650),number(p,"renew_count",3650,0),
-                   number(p,"renew_days",3650),p.value("fine_per_day").toVariant().toDouble(),number(p,"id")});
+                   number(p,"renew_days",3650),p.value("fine_per_day").toVariant(),number(p,"id")});
         } else if(op=="copies") {
             int count=number(p,"count",100),book=number(p,"id");
             for(int i=0;i<count;++i) query("INSERT INTO copies(book) VALUES(?)",{book});
@@ -180,7 +190,6 @@ Object execute(const Object &p) {
         int loanDays = t.isEmpty()?r[1].toInt():t[1].toInt();
         int renewCount = t.isEmpty()?r[2].toInt():t[2].toInt();
         int renewDays = t.isEmpty()?r[3].toInt():t[3].toInt();
-        double finePerDay = t.isEmpty()?0.0:t[4].toDouble();
         if(op=="borrow" || op=="reserve") {
             auto bookState=first("SELECT active FROM books WHERE id=?",{id});
             if(!bookState.isValid() || bookState.toInt()==0) throw Failure{"该书目不存在或已注销"};
@@ -198,14 +207,11 @@ Object execute(const Object &p) {
                 query("INSERT INTO loans(reader,copy,borrowed,due) VALUES(?,?,NOW(),TIMESTAMPADD(DAY,?,NOW()))",{user,copy,loanDays});
                 if(reserved) query("DELETE FROM holds WHERE id=?",{hold.value(0)});
             }
-        } else if(op=="return" || op=="renew") {
+        } else if(op=="renew") {
             auto q=query("SELECT c.book,l.due>=NOW(),l.renewals FROM loans l JOIN copies c ON c.id=l.copy WHERE l.id=? AND reader=? AND returned IS NULL",{id,user});
             if(!q.next()) throw Failure{"请选择自己的未归还记录"};
-            if(op=="return") query("UPDATE loans SET returned=NOW(), fine=GREATEST(DATEDIFF(NOW(),due),0)*? WHERE id=?",{finePerDay,id});
-            else {
-                if(!q.value(1).toBool() || q.value(2).toInt()>=renewCount || first("SELECT id FROM holds WHERE book=? AND reader<>? LIMIT 1",{q.value(0),user}).isValid()) throw Failure{"已逾期、有人预约或续借次数已用完"};
-                query("UPDATE loans SET due=TIMESTAMPADD(DAY,?,due),renewals=renewals+1 WHERE id=?",{renewDays,id});
-            }
+            if(!q.value(1).toBool() || q.value(2).toInt()>=renewCount || first("SELECT id FROM holds WHERE book=? AND reader<>? LIMIT 1",{q.value(0),user}).isValid()) throw Failure{"已逾期、有人预约或续借次数已用完"};
+            query("UPDATE loans SET due=TIMESTAMPADD(DAY,?,due),renewals=renewals+1 WHERE id=?",{renewDays,id});
         } else if(op=="cancel") {
             if(query("DELETE FROM holds WHERE id=? AND reader=?",{id,user}).numRowsAffected()!=1) throw Failure{"预约不存在"};
         } else throw Failure{"读者操作无效"};
