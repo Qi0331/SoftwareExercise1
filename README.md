@@ -5,7 +5,7 @@
 - [下载 Windows 测试包](https://github.com/Qi0331/SoftwareExercise1/releases/latest)并解压，首次运行 Start-Web.cmd，保存窗口打印的图书馆账号密码。
 - [运行与手机联机说明](LibraryCpp/使用说明-测试版.md)包含服务端、桌面端、网页端和跨端借还操作。
 - [Qt 源码及构建](LibraryCpp/) · [网页源码](LibraryWeb/) · [前端交接](交接提示词-前端优化.md)
-- Library 目录保存早期 Python 原型。当前开发使用 LibraryCpp 和 LibraryWeb。
+- [课程评分表](课程资料/评分表.docx)
 
 ## 课程与原始需求
 
