@@ -160,6 +160,7 @@ class Admin : public QMainWindow {
             }
         };
 
+        fill(tables.value("stats"),snapshot["stats"].toArray(),{0,1,2},{});
         if(tables.contains("books")) {
             fill(tables["books"],books,{0,2,3,6,7,8,-1},[this](int i,const QJsonArray &row){
                 auto t=tables["books"];
@@ -175,9 +176,7 @@ class Admin : public QMainWindow {
             fill(tables["loans"],loans,{0,1,2,3,4,5,8},[this](int i,const QJsonArray &row){
                 auto t=tables["loans"];
                 QString status=row[8].toString();
-                t->item(i,5)->setText(status);
-                if(status=="已逾期") t->item(i,5)->setForeground(QColor("#b72d22"));
-                t->item(i,4)->setText(row[5].toString().isEmpty()?"—":row[5].toString());
+                if(status=="已逾期") t->item(i,6)->setForeground(QColor("#b72d22"));
             });
         }
         if(tables.contains("users")) {
@@ -414,7 +413,9 @@ public:
         stack->addWidget(tablePage("types","读者类别",typeCols,{"0"},
             {{"types","修改类别"}}));
 
-        QStringList pages{"概览","图书管理","借还管理","读者管理","读者类别"};
+        stack->addWidget(tablePage("stats","热门借阅排行 · 全部时间",
+            {"书名","ISBN","累计借阅次数"},{},{}));
+        QStringList pages{"概览","图书管理","借还管理","读者管理","读者类别","热门借阅排行"};
         for(const auto &p:pages) nav->addItem(p);
         connect(nav,&QListWidget::currentRowChanged,stack,&QStackedWidget::setCurrentIndex);
         nav->setCurrentRow(0);
