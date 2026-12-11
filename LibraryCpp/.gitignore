@@ -1,3 +1,5 @@
 build/
 运行程序/
 *.user
+
+build-*/
