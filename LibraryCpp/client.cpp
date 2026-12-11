@@ -6,7 +6,10 @@ struct Failure {QString message;};
 
 Object request(Object data) {
     QTcpSocket socket;
-    socket.connectToHost(QHostAddress::LocalHost,8765);
+    // 默认连接 8765；设置环境变量 LIBRARY_PORT 可指向其他实例（便于联调）
+    bool portOk=false;
+    int port=qEnvironmentVariableIntValue("LIBRARY_PORT",&portOk);
+    socket.connectToHost(QHostAddress::LocalHost,(portOk && port>0 && port<65536)?quint16(port):8765);
     if(!socket.waitForConnected(3000)) throw Failure{"连接失败，请先启动 LibraryServer。"};
     socket.write(QJsonDocument(data).toJson(QJsonDocument::Compact)+"\n");
     socket.flush();
@@ -26,7 +29,7 @@ Object request(Object data) {
     return obj;
 }
 
-struct Field {QString key,label,value;};
+struct Field {QString key,label,value;QStringList options,values;};
 bool form(QWidget *parent,QString title,QList<Field> fields,Object &out) {
     QDialog dialog(parent);
     dialog.setWindowTitle(title);
@@ -38,7 +41,19 @@ bool form(QWidget *parent,QString title,QList<Field> fields,Object &out) {
     heading->setObjectName("heading");
     layout.addRow(heading);
     QMap<QString,QLineEdit*> inputs;
+    QMap<QString,QPair<QComboBox*,QStringList>> combos;
     for(auto f:fields) {
+        if(!f.options.isEmpty()) {
+            auto combo=new QComboBox;
+            combo->addItems(f.options);
+            if(!f.value.isEmpty()) {
+                int index=combo->findText(f.value);
+                if(index>=0) combo->setCurrentIndex(index);
+            }
+            combos.insert(f.key,{combo,f.values});
+            layout.addRow(f.label,combo);
+            continue;
+        }
         auto input=new QLineEdit(f.value);
         if(f.key=="password") input->setEchoMode(QLineEdit::Password);
         inputs.insert(f.key,input);
@@ -50,23 +65,273 @@ bool form(QWidget *parent,QString title,QList<Field> fields,Object &out) {
     QObject::connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
     if(dialog.exec()!=QDialog::Accepted) return false;
     for(auto it=inputs.begin();it!=inputs.end();++it) out[it.key()]=it.value()->text();
+    for(auto it=combos.begin();it!=combos.end();++it) {
+        auto combo=it.value().first;
+        auto values=it.value().second;
+        out[it.key()]=values.isEmpty()?combo->currentText():values.value(combo->currentIndex());
+    }
     return true;
 }
+
+/* 抽象书形 logo：一条书页轮廓 + 一枚朱红圆点（不使用中大校徽） */
+static QPainterPath sysuBookPath() {
+    QPainterPath path;
+    path.moveTo(20,11.5);
+    path.cubicTo(15.8,8.4,10.6,7.9,6.5,9.4);
+    path.lineTo(6.5,28.6);
+    path.cubicTo(10.6,27.1,15.8,27.6,20,30.7);
+    path.cubicTo(24.2,27.6,29.4,27.1,33.5,28.6);
+    path.lineTo(33.5,9.4);
+    path.cubicTo(29.4,7.9,24.2,8.4,20,11.5);
+    return path;
+}
+
+void drawBookLogo(QPainter &p,const QRectF &box,const QColor &ink,const QColor &dot) {
+    p.save();
+    p.translate(box.topLeft());
+    p.scale(box.width()/40.0,box.height()/40.0);
+    p.setRenderHint(QPainter::Antialiasing);
+    QPen pen(ink,2.2);
+    pen.setJoinStyle(Qt::RoundJoin);
+    pen.setCapStyle(Qt::RoundCap);
+    p.setPen(pen);
+    p.setBrush(Qt::NoBrush);
+    p.drawPath(sysuBookPath());
+    p.setPen(Qt::NoPen);
+    p.setBrush(dot);
+    p.drawEllipse(QPointF(20,31.5),2.9,2.9);
+    p.restore();
+}
+
+class LogoMark : public QWidget {
+    QColor ink,dot;
+public:
+    explicit LogoMark(const QColor &color=QColor("#ffffff"),QWidget *parent=nullptr)
+        :QWidget(parent),ink(color),dot("#C8452F") {
+        setFixedSize(38,38);
+    }
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        drawBookLogo(p,rect(),ink,dot);
+    }
+};
+
+/* 首页横幅：五条竖向色块模拟网页端的拼贴 banner */
+class Banner : public QWidget {
+public:
+    explicit Banner(QWidget *parent=nullptr):QWidget(parent) {
+        setFixedHeight(260);
+        setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
+    }
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QColor tones[5]={QColor("#b72d22"),QColor("#2f5372"),QColor("#c7a779"),QColor("#e6dfd2"),QColor("#1b262f")};
+        int seg=width()/5;
+        for(int i=0;i<5;++i) {
+            int x=i*seg, w=(i==4)?width()-4*seg:seg;
+            p.fillRect(QRect(x,0,w,height()),tones[i]);
+        }
+        // 压暗一层，保证白色品牌字与浅色色块之间仍有足够对比
+        p.fillRect(rect(),QColor(12,18,24,112));
+        drawBookLogo(p,QRectF(width()/2.0-32,44,64,64),QColor(255,255,255,240),QColor("#C8452F"));
+        QFont title("SimSun",28,QFont::Bold);
+        title.setLetterSpacing(QFont::AbsoluteSpacing,10);
+        p.setFont(title);
+        p.setPen(QColor(255,255,255,238));
+        p.drawText(QRect(0,122,width(),56),Qt::AlignCenter,"中大图书馆");
+        QFont sub("Times New Roman",10);
+        sub.setLetterSpacing(QFont::AbsoluteSpacing,7);
+        p.setFont(sub);
+        p.setPen(QColor(255,255,255,195));
+        p.drawText(QRect(0,180,width(),24),Qt::AlignCenter,"SYSU LIBRARY");
+    }
+};
+
+/* 检索结果卡片：封面 + 书名 + 元信息 + 状态标签 */
+class BookCard : public QFrame {
+public:
+    BookCard(const QJsonArray &row,const QPixmap &cover,QWidget *parent=nullptr):QFrame(parent) {
+        setObjectName("bookCard");
+        setProperty("selected",false);
+        auto line=new QHBoxLayout(this);
+        line->setContentsMargins(14,12,16,12);
+        line->setSpacing(16);
+
+        auto art=new QLabel;
+        art->setObjectName("cardCover");
+        art->setFixedSize(66,88);
+        if(!cover.isNull())
+            art->setPixmap(cover.scaled(art->size(),Qt::KeepAspectRatio,Qt::SmoothTransformation));
+        line->addWidget(art);
+
+        auto body=new QVBoxLayout;
+        body->setSpacing(3);
+        body->setContentsMargins(0,0,0,0);
+
+        auto title=new QLabel(row[2].toString());
+        title->setObjectName("cardTitle");
+        title->setTextFormat(Qt::PlainText);
+        title->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+        body->addWidget(title);
+
+        QStringList meta{row[3].toString()};
+        if(!row[7].toString().isEmpty()) meta<<row[7].toString();
+        if(row[8].toInt()>0) meta<<QString::number(row[8].toInt());
+        auto sub=new QLabel(meta.join("  ·  "));
+        sub->setObjectName("cardMeta");
+        sub->setTextFormat(Qt::PlainText);
+        sub->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+        body->addWidget(sub);
+
+        auto tags=new QHBoxLayout;
+        tags->setContentsMargins(0,4,0,0);
+        tags->setSpacing(8);
+        int available=row[5].toInt(), total=row[4].toInt();
+        auto state=new QLabel(available>0?QString("在架 %1 / %2").arg(available).arg(total):QString("全部借出"));
+        state->setObjectName(available>0?"cardTagGreen":"cardTagGray");
+        tags->addWidget(state);
+        if(!row[6].toString().isEmpty()) {
+            auto tag=new QLabel(row[6].toString());
+            tag->setObjectName("cardTag");
+            tags->addWidget(tag);
+        }
+        if(row[9].toInt()==0) {
+            auto off=new QLabel("已注销");
+            off->setObjectName("cardTagRed");
+            tags->addWidget(off);
+        }
+        tags->addStretch();
+        body->addLayout(tags);
+        body->addStretch();
+        line->addLayout(body,1);
+    }
+};
 
 class Library : public QMainWindow {
     QString token;
     QTabWidget *tabs=new QTabWidget;
     QLineEdit *search=new QLineEdit;
     QMap<QString,QTableWidget*> tables;
+    QListWidget *bookList=nullptr;
     Object snapshot;
     QMap<QString,QLabel*> detailTitles, detailBodies, counts;
     QMap<QString,QList<QPushButton*>> selectionActions;
 
+    QLabel *cover=new QLabel;
+    QLabel *myName=nullptr,*myType=nullptr,*myQuota=nullptr,*myRule=nullptr;
+    QString mediaPath(int id) const {
+        return QDir(qEnvironmentVariable("LOCALAPPDATA")).filePath("CampusLibrary/catalog/"+QString::number(id)+".json");
+    }
+    Object media(int id) const {
+        QFile f(mediaPath(id));
+        if(!f.open(QIODevice::ReadOnly))return {};
+        return QJsonDocument::fromJson(f.readAll()).object();
+    }
+    QScrollArea *home=nullptr;
+
+    QPixmap jacket(const QJsonArray &row) {
+        QString title=row[2].toString(), author=row[3].toString();
+        QString category=row.size()>6?row[6].toString():QString();
+        QColor base;
+        if(category=="计算机") base=QColor("#2b4767");
+        else if(category=="文学") base=QColor("#96352a");
+        else if(category=="历史") base=QColor("#35513f");
+        else if(category=="社科") base=QColor("#b08a51");
+        else if(category=="经济") base=QColor("#52416a");
+        else if(category=="艺术") base=QColor("#96633f");
+        else base=QColor::fromHsl(int(qHash(title)%360),110,38);
+
+        QPixmap pix(216,288);
+        pix.fill(base);
+        QPainter p(&pix);
+        p.setRenderHint(QPainter::Antialiasing);
+
+        p.setPen(QPen(QColor(255,255,255,46),1));
+        p.setBrush(Qt::NoBrush);
+        p.drawEllipse(QPointF(206,278),86,86);
+
+        p.setPen(QPen(QColor(255,255,255,70),1));
+        p.drawLine(20,62,196,62);
+
+        if(!category.isEmpty()) {
+            p.setPen(QColor(255,255,255,165));
+            p.setFont(QFont("Microsoft YaHei UI",8));
+            p.drawText(QRect(20,22,176,22),Qt::AlignLeft|Qt::AlignVCenter,category);
+        }
+
+        p.setPen(QColor(255,255,255,242));
+        p.setFont(QFont("SimSun",17,QFont::Bold));
+        p.drawText(QRect(20,80,176,146),Qt::AlignLeft|Qt::AlignTop|Qt::TextWrapAnywhere,title);
+
+        p.setPen(QColor(255,255,255,175));
+        p.setFont(QFont("Microsoft YaHei UI",9));
+        p.drawText(QRect(20,236,176,40),Qt::AlignLeft|Qt::AlignTop|Qt::TextWrapAnywhere,author);
+
+        return pix;
+    }
+
+    void displayCover(const QJsonArray &row,QLabel *target=nullptr) {
+        if(!target)target=cover;
+        QPixmap pix;
+        pix.loadFromData(QByteArray::fromBase64(media(row[0].toInt())["image"].toString().toLatin1()));
+        if(pix.isNull())pix=jacket(row);
+        target->setPixmap(pix.scaled(target->size(),Qt::KeepAspectRatio,Qt::SmoothTransformation));
+    }
+
+    void editMedia(const QJsonArray &row) {
+        int id=row[0].toInt();
+        auto entry=media(id);
+        QDialog dialog(this);
+        dialog.setWindowTitle("编辑封面与简介");
+        dialog.resize(460,480);
+        QVBoxLayout layout(&dialog);
+        auto title=new QLabel(row[2].toString());title->setTextFormat(Qt::PlainText);title->setObjectName("heading");layout.addWidget(title);
+        QLabel preview;preview.setFixedSize(96,128);displayCover(row,&preview);layout.addWidget(&preview);
+        QPushButton pick("选择本机图片…");layout.addWidget(&pick);
+        connect(&pick,&QPushButton::clicked,&dialog,[&]{
+            auto path=QFileDialog::getOpenFileName(&dialog,"选择封面",{},"图片 (*.png *.jpg *.jpeg *.bmp)");
+            if(path.isEmpty())return;
+            QImageReader reader(path);reader.setAutoTransform(true);
+            auto img=reader.read();
+            if(img.isNull()){QMessageBox::warning(&dialog,"图片读取失败",reader.errorString());return;}
+            img=img.scaled(450,640,Qt::KeepAspectRatio,Qt::SmoothTransformation);
+            QByteArray bytes;QBuffer buffer(&bytes);buffer.open(QIODevice::WriteOnly);
+            if(!img.save(&buffer,"JPEG",85)){QMessageBox::warning(&dialog,"封面","图片转换失败");return;}
+            entry["image"]=QString::fromLatin1(bytes.toBase64());
+            preview.setPixmap(QPixmap::fromImage(img).scaled(preview.size(),Qt::KeepAspectRatio,Qt::SmoothTransformation));
+        });
+        layout.addWidget(new QLabel("内容简介"));
+        QPlainTextEdit intro;intro.setPlainText(entry["intro"].toString());layout.addWidget(&intro);
+        QCheckBox classic("加入经典选读");classic.setChecked(entry["classic"].toBool());layout.addWidget(&classic);
+        QDialogButtonBox buttons(QDialogButtonBox::Save|QDialogButtonBox::Cancel);layout.addWidget(&buttons);
+        connect(&buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+        connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        if(dialog.exec()!=QDialog::Accepted)return;
+        entry["intro"]=intro.toPlainText().trimmed();entry["classic"]=classic.isChecked();
+        auto path=mediaPath(id);QDir().mkpath(QFileInfo(path).absolutePath());
+        QSaveFile file(path);auto bytes=QJsonDocument(entry).toJson(QJsonDocument::Compact);
+        if(!file.open(QIODevice::WriteOnly)||file.write(bytes)!=bytes.size()||!file.commit())throw Failure{"保存失败，请检查资料目录权限。"};
+        refresh();
+    }
+
     void showDetail(const QString &key) {
-        auto table=tables[key];
-        auto item=table->item(table->currentRow(),0);
-        auto row=item ? item->data(Qt::UserRole).toJsonArray() : QJsonArray{};
+        QJsonArray row;
+        if(key=="books" && bookList) {
+            auto item=bookList->currentItem();
+            if(item) row=item->data(Qt::UserRole).toJsonArray();
+        } else if(tables.contains(key)) {
+            auto table=tables[key];
+            auto item=table->item(table->currentRow(),0);
+            if(item) row=item->data(Qt::UserRole).toJsonArray();
+        }
         for(auto button:selectionActions[key]) button->setEnabled(!row.isEmpty());
+        if(key=="books"){
+            cover->setVisible(!row.isEmpty());
+            if(row.isEmpty())cover->setProperty("coverIsbn",QVariant{}); else displayCover(row);
+        }
         if(row.isEmpty()) {
             detailTitles[key]->setText("暂无记录");
             detailBodies[key]->clear();
@@ -74,18 +339,73 @@ class Library : public QMainWindow {
         }
         int titleColumn=key=="users"?1:key=="stats"?0:2;
         detailTitles[key]->setText(row[titleColumn].toVariant().toString());
+        static const int bookReverse[10]={0,1,2,3,7,8,4,5,6,-1};
+        static const QStringList bookHeaders{"书目号","ISBN","书名","作者","分类","出版社","年份","总册数","可借"};
         QStringList lines;
         for(int i=0;i<row.size();++i) {
             if(i==titleColumn) continue;
             auto value=row[i].isNull()?QString("—"):row[i].toVariant().toString();
-            lines << QString("<tr><td style='color:#586875'>%1</td><td>%2</td></tr>")
-                .arg(table->horizontalHeaderItem(i)->text().toHtmlEscaped(),value.toHtmlEscaped());
+            int col=i;
+            if(key=="books" && i<10) {
+                col=bookReverse[i];
+                if(col<0) continue;
+                if(i==6 && value.isEmpty()) value="未分类";
+                else if(i==7 && value.isEmpty()) value="—";
+                else if(i==8 && row[8].toInt()==0) value="—";
+            }
+            QString headerText;
+            if(key=="books" && col>=0 && col<bookHeaders.size()) headerText=bookHeaders[col];
+            else if(tables.contains(key)) {
+                auto header=tables[key]->horizontalHeaderItem(col);
+                headerText=header?header->text():QString();
+            }
+            lines << QString("<tr><td style='color:#8a8378;padding:3px 10px 3px 0'>%1</td><td style='padding:3px 0'>%2</td></tr>")
+                .arg(headerText.toHtmlEscaped(),value.toHtmlEscaped());
         }
-        detailBodies[key]->setText("<table cellspacing='7'>"+lines.join("")+"</table>");
+        detailBodies[key]->setText((key=="books"?media(row[0].toInt())["intro"].toString().toHtmlEscaped().replace("\n","<br>"):QString())+"<table cellspacing='7'>"+lines.join("")+"</table>");
+    }
+
+    void renderBookCards() {
+        if(!bookList) return;
+        int previous=bookList->currentRow();
+        QSignalBlocker block(bookList);
+        bookList->clear();
+        const QString needle=search->text().trimmed();
+        for(auto value:snapshot["books"].toArray()) {
+            auto row=value.toArray();
+            QStringList words;
+            for(int j=1;j<=3;++j) words<<row[j].toString();
+            if(!words.join(" ").contains(needle,Qt::CaseInsensitive)) continue;
+            auto item=new QListWidgetItem;
+            item->setData(Qt::UserRole,row);
+            item->setSizeHint(QSize(0,112));
+            bookList->addItem(item);
+            bookList->setItemWidget(item,new BookCard(row,jacket(row)));
+        }
+        if(bookList->count()) bookList->setCurrentRow(qBound(0,previous,bookList->count()-1));
+        if(counts.contains("books")) counts["books"]->setText(QString("%1 条记录").arg(bookList->count()));
+        updateCardSelection();
+        showDetail("books");
+    }
+
+    void updateCardSelection() {
+        if(!bookList) return;
+        int current=bookList->currentRow();
+        for(int i=0;i<bookList->count();++i) {
+            auto widget=bookList->itemWidget(bookList->item(i));
+            if(!widget) continue;
+            bool on=(i==current);
+            if(widget->property("selected").toBool()==on) continue;
+            widget->setProperty("selected",on);
+            widget->style()->unpolish(widget);
+            widget->style()->polish(widget);
+        }
     }
 
     void render() {
+        renderBookCards();
         for(auto it=tables.begin();it!=tables.end();++it) {
+            if(it.key().startsWith("my") || it.key()=="books") continue;
             auto table=it.value();
             auto current=table->item(table->currentRow(),0);
             QString previous=current?current->text():QString{};
@@ -101,48 +421,194 @@ class Library : public QMainWindow {
                 }
                 int index=table->rowCount();
                 table->insertRow(index);
-                for(int j=0;j<row.size();++j)
-                    table->setItem(index,j,new QTableWidgetItem(row[j].isNull()?"—":row[j].toVariant().toString()));
+                static const int bookMap[9]={0,1,2,3,6,7,8,4,5};
+                int columns=table->columnCount();
+                for(int j=0;j<columns;++j) {
+                    int src=j;
+                    if(it.key()=="books" && j<9) src=bookMap[j];
+                    QString text=(src<row.size() && !row[src].isNull())?row[src].toVariant().toString():"—";
+                    table->setItem(index,j,new QTableWidgetItem(text));
+                }
                 table->item(index,0)->setData(Qt::UserRole,row);
+                if(it.key()=="books") {
+                    table->item(index,2)->setIcon(QIcon(jacket(row).scaled(30,40,Qt::KeepAspectRatio,Qt::SmoothTransformation)));
+                    if(row[6].toString().isEmpty()) table->item(index,4)->setText("未分类");
+                    if(row[7].toString().isEmpty()) table->item(index,5)->setText("—");
+                    if(row[8].toInt()==0) table->item(index,6)->setText("—");
+                    table->item(index,6)->setTextAlignment(Qt::AlignCenter);
+                    table->item(index,8)->setTextAlignment(Qt::AlignCenter);
+                }
+                if(it.key()=="users") {
+                    auto state=table->item(index,4);
+                    bool live=row[4].toInt()==1;
+                    state->setText(live?"正常":"已注销");
+                    state->setForeground(live?QColor("#2f7654"):QColor("#b72d22"));
+                }
+                if(it.key()=="loans") {
+                    if(table->item(index,8)->text()=="已逾期") {
+                        auto due=QDateTime::fromString(row[5].toString(),"yyyy-MM-dd HH:mm");
+                        if(due.isValid()) {
+                            int late=int(due.date().daysTo(QDate::currentDate()));
+                            if(late>0) table->item(index,8)->setText(QString("已逾期 %1 天").arg(late));
+                        }
+                    }
+                    double fine=row[9].toDouble();
+                    table->item(index,9)->setText(fine>0?QString("¥%1").arg(fine,0,'f',2):QString("—"));
+                }
                 if(table->item(index,0)->text()==previous) selected=index;
             }
             if(table->rowCount()) table->selectRow(selected);
             counts[it.key()]->setText(QString("%1 条记录").arg(table->rowCount()));
             showDetail(it.key());
         }
+        fillMy();
+    }
+
+    void buildHome() {
+        if(!home)return;
+        auto sheet=new QWidget;
+        home->setWidget(sheet);
+        auto outer=new QVBoxLayout(sheet);
+        outer->setContentsMargins(0,0,0,0);
+        outer->setSpacing(0);
+        outer->addWidget(new Banner(sheet));
+
+        auto body=new QWidget;
+        auto stack=new QVBoxLayout(body);
+        stack->setContentsMargins(14,16,14,12);
+        stack->setSpacing(14);
+        outer->addWidget(body);
+        auto heading=[&](QString text){
+            auto label=new QLabel(text);label->setObjectName("heading");stack->addWidget(label);
+        };
+        auto drawBook=[this](QWidget *parent,const QJsonArray &row,int width){
+            auto art=new QLabel(parent);art->setFixedSize(width,width*4/3);
+            displayCover(row,art);return art;
+        };
+        auto books=snapshot["books"].toArray();
+        QList<QJsonArray> ranked;
+        for(auto book:books) ranked.append(book.toArray());
+        std::stable_sort(ranked.begin(),ranked.end(),[](const auto &a,const auto &b){
+            if((a[8].toInt()>0)!=(b[8].toInt()>0))return a[8].toInt()>0;
+            return a[0].toInt()>b[0].toInt();
+        });
+        auto openBook=[this](QString isbn){
+            search->setText(isbn);tabs->setCurrentIndex(1);
+            if(!bookList) return;
+            for(int i=0;i<bookList->count();++i) {
+                auto row=bookList->item(i)->data(Qt::UserRole).toJsonArray();
+                if(row.size()>1 && row[1].toString()==isbn) { bookList->setCurrentRow(i); break; }
+            }
+        };
+        heading("本馆推荐");
+        if(!ranked.isEmpty()){
+            auto row=ranked.takeFirst();
+            auto feature=new QFrame;feature->setObjectName("feature");
+            auto band=new QHBoxLayout(feature);band->setContentsMargins(28,18,28,18);band->setSpacing(28);
+            band->addWidget(drawBook(feature,row,116));
+            auto meta=new QVBoxLayout;band->addLayout(meta,1);
+            auto title=new QLabel(row[2].toString());title->setTextFormat(Qt::PlainText);
+            title->setWordWrap(true);title->setObjectName("masthead");meta->addWidget(title);
+            auto by=new QLabel(row[3].toString()+"   ·   可借 "+row[5].toVariant().toString()+" 册");by->setTextFormat(Qt::PlainText);meta->addWidget(by);
+            auto blurb=media(row[0].toInt())["intro"].toString();
+            if(!blurb.isEmpty()){auto excerpt=new QLabel(blurb.left(110));excerpt->setTextFormat(Qt::PlainText);excerpt->setWordWrap(true);meta->addWidget(excerpt);}
+            auto go=new QPushButton("查看馆藏");meta->addWidget(go,0,Qt::AlignLeft);
+            connect(go,&QPushButton::clicked,this,[openBook,row]{openBook(row[1].toString());});
+            stack->addWidget(feature);
+        }else stack->addWidget(new QLabel("暂无馆藏，管理员登记书目后将在这里展示。"));
+        QList<QJsonArray> classics;
+        for(auto book:books)if(media(book.toArray()[0].toInt())["classic"].toBool())classics.append(book.toArray());
+        auto shelf=[&](QString title,const QList<QJsonArray> &items){
+            if(items.isEmpty())return;
+            heading(title);
+            auto grid=new QGridLayout;stack->addLayout(grid);
+            for(int i=0;i<items.size();++i){
+                const auto row=items[i];
+                auto tile=new QToolButton(sheet);tile->setObjectName("shelfTile");
+                tile->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+                tile->setText(row[2].toString());tile->setToolTip(row[2].toString()+" · "+row[3].toString());
+                QLabel art;art.setFixedSize(105,145);displayCover(row,&art);
+                tile->setIcon(QIcon(art.pixmap()));tile->setIconSize(art.size());
+                grid->addWidget(tile,i/4,i%4);
+                connect(tile,&QToolButton::clicked,this,[openBook,row]{openBook(row[1].toString());});
+            }
+        };
+        shelf("经典选读",classics);
+        shelf("更多馆藏",ranked.mid(0,8));
+        stack->addStretch();
     }
 
     void refresh() {
         snapshot=request({{"op","view"},{"token",token}});
         render();
+        buildHome();
         statusBar()->showMessage("已更新");
     }
 
     void act(QString op,QString key) {
         Object data{{"op",op},{"token",token}};
         QList<Field> fields;
-        if(op=="book") fields={{"isbn","ISBN（相同则更新）",{}},{"title","书名",{}},{"author","作者",{}}};
-        else if(op=="user") fields={{"name","读者账号",{}},{"password","初始密码",{}}};
-        else if(op=="rules") {
-            QStringList keys={"max_books","days","renew_count","renew_days","hold_hours"};
-            QStringList labels={"借阅上限（册）","借期（天）","续借次数","续借延长（天）","预约保留（小时）"};
-            for(int i=0;i<keys.size();++i) fields.append({keys[i],labels[i],snapshot["rules"].toArray().at(i).toVariant().toString()});
+        if(op=="book") fields={{"isbn","ISBN（相同则更新）",{}},{"title","书名",{}},{"author","作者",{}},
+                               {"category","分类（如 计算机）","未分类"},{"publisher","出版社",{}},{"pub_year","出版年份（如 2023）",{}}};
+        else if(op=="user") {
+            QStringList names,ids;
+            for(auto value:snapshot["types"].toArray()) {
+                auto t=value.toArray();
+                names<<t[1].toString();
+                ids<<QString::number(t[0].toInt());
+            }
+            fields={{"name","读者账号",{}},{"password","初始密码",{}},
+                    {"type_id","读者类别",names.value(0),names,ids}};
+        }
+        else if(op=="types") {
+            auto types=snapshot["types"].toArray();
+            QStringList names,ids;
+            for(auto value:types) {auto t=value.toArray();names<<t[1].toString();ids<<QString::number(t[0].toInt());}
+            auto first=types.isEmpty()?QJsonArray{}:types.first().toArray();
+            fields={{"id","读者类别",names.value(0),names,ids},
+                    {"max_books","借阅上限（册）",first.at(2).toVariant().toString()},
+                    {"loan_days","借期（天）",first.at(3).toVariant().toString()},
+                    {"renew_count","续借次数",first.at(4).toVariant().toString()},
+                    {"renew_days","续借延长（天）",first.at(5).toVariant().toString()}};
         } else {
-            auto t=tables[key];
-            if(t->currentRow()<0) throw Failure{"请先选择一条记录"};
-            data["id"]=t->item(t->currentRow(),0)->text().toInt();
+            if(key=="books") {
+                auto item=bookList?bookList->currentItem():nullptr;
+                if(!item) throw Failure{"请先选择一条记录"};
+                auto row=item->data(Qt::UserRole).toJsonArray();
+                if(op=="media"){editMedia(row);return;}
+                data["id"]=row[0].toInt();
+            } else {
+                auto t=tables[key];
+                if(!t || t->currentRow()<0) throw Failure{"请先选择一条记录"};
+                auto cell=t->item(t->currentRow(),0);
+                if(!cell) throw Failure{"请先选择一条记录"};
+                data["id"]=cell->text().toInt();
+            }
             if(op=="copies") fields={{"count","新增册数（1–100）","1"}};
         }
         if(!fields.isEmpty() && !form(this,"填写信息",fields,data)) return;
         request(data);
         refresh();
-        statusBar()->showMessage("操作成功");
+        QString message;
+        if(op=="borrow") message="借阅成功";
+        else if(op=="reserve") message="已登记预约，到书后请留意通知";
+        else if(op=="copies") message="已增加馆藏册";
+        else if(op=="book") message="书目已保存";
+        else if(op=="user") message="读者已创建";
+        else if(op=="bookoff") message="书目已注销";
+        else if(op=="bookon") message="书目已恢复";
+        else if(op=="useroff") message="读者已注销";
+        else if(op=="useron") message="读者已恢复";
+        else if(op=="types") message="读者类别已更新";
+        else message="操作成功";
+        statusBar()->showMessage(message,8000);
     }
 
     void page(QString key,QString title,QStringList columns,QList<QPair<QString,QString>> actions) {
         auto panel=new QWidget;
         auto layout=new QVBoxLayout(panel);
         layout->setContentsMargins(0,18,0,0);
+        layout->setSpacing(12);
         auto top=new QHBoxLayout;
         auto pageTitle=new QLabel(title);
         pageTitle->setObjectName("heading");
@@ -156,35 +622,52 @@ class Library : public QMainWindow {
             layout->addWidget(search);
             connect(search,&QLineEdit::textChanged,this,[this]{render();});
         }
-        auto table=new QTableWidget(0,columns.size());
-        tables[key]=table;
-        table->setHorizontalHeaderLabels(columns);
-        table->setSelectionBehavior(QAbstractItemView::SelectRows);
-        table->setSelectionMode(QAbstractItemView::SingleSelection);
-        table->setEditTriggers(QAbstractItemView::NoEditTriggers);
-        table->setAlternatingRowColors(true);
-        table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-        table->horizontalHeader()->setStretchLastSection(true);
-        table->setShowGrid(false);
-        table->verticalHeader()->hide();
-        table->verticalHeader()->setDefaultSectionSize(43);
+        QWidget *view=nullptr;
         if(key=="books") {
-            for(int i:{0,1,4}) table->hideColumn(i);
-            table->horizontalHeader()->setStretchLastSection(false);
-            table->horizontalHeader()->setSectionResizeMode(2,QHeaderView::Stretch);
+            auto list=new QListWidget;
+            list->setObjectName("bookList");
+            list->setSelectionMode(QAbstractItemView::SingleSelection);
+            list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+            list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+            list->setFrameShape(QFrame::NoFrame);
+            list->setSpacing(6);
+            list->setUniformItemSizes(false);
+            bookList=list;
+            view=list;
+            connect(list,&QListWidget::currentRowChanged,this,[this,key](int){
+                updateCardSelection();
+                showDetail(key);
+            });
+        } else {
+            auto table=new QTableWidget(0,columns.size());
+            tables[key]=table;
+            table->setHorizontalHeaderLabels(columns);
+            table->setSelectionBehavior(QAbstractItemView::SelectRows);
+            table->setSelectionMode(QAbstractItemView::SingleSelection);
+            table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+            table->setAlternatingRowColors(true);
+            table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+            table->horizontalHeader()->setStretchLastSection(true);
+            table->setShowGrid(false);
+            table->verticalHeader()->hide();
+            table->verticalHeader()->setDefaultSectionSize(52);
+            if(key=="loans") for(int i:{0,3,4,6,7}) table->hideColumn(i);
+            if(key=="users") for(int i:{0,3}) table->hideColumn(i);
+            view=table;
+            connect(table,&QTableWidget::currentCellChanged,this,[this,key]{showDetail(key);});
         }
-        if(key=="loans") for(int i:{0,3,4,6,7}) table->hideColumn(i);
         auto split=new QSplitter;
         split->setChildrenCollapsible(false);
-        split->addWidget(table);
+        split->addWidget(view);
         auto card=new QFrame;
         card->setObjectName("record");
-        card->setMinimumWidth(235);
+        card->setMinimumWidth(265);
         auto details=new QVBoxLayout(card);
         details->setContentsMargins(20,20,20,20);
         auto heading=new QLabel(key=="books"?"书目详情":"记录详情");
         heading->setObjectName("caption");
         details->addWidget(heading);
+        if(key=="books") {cover->setFixedSize(150,200);details->addWidget(cover);}
         auto name=new QLabel;
         name->setTextFormat(Qt::PlainText);
         name->setWordWrap(true);
@@ -195,16 +678,16 @@ class Library : public QMainWindow {
         detailBodies[key]->setWordWrap(true);
         details->addWidget(detailBodies[key]);
         details->addStretch();
-        split->addWidget(card);
-        split->setSizes({710,300});
+        auto scroll=new QScrollArea;scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);scroll->setWidget(card);split->addWidget(scroll);
+        split->setSizes({700,330});
         split->setStretchFactor(0,1);
-        layout->addWidget(split);
-        connect(table,&QTableWidget::currentCellChanged,this,[this,key]{showDetail(key);});
+        layout->addWidget(split,1);
         auto bar=new QHBoxLayout;
         layout->addLayout(bar);
         for(auto action:actions) {
             auto button=new QPushButton(action.second);
-            if(action.first=="book" || action.first=="rules" || action.first=="user") bar->addWidget(button);
+            if(action.first=="reserve") button->setObjectName("secondary");
+            if(action.first=="book" || action.first=="types" || action.first=="user") bar->addWidget(button);
             else {
                 details->addWidget(button);
                 selectionActions[key].append(button);
@@ -216,39 +699,296 @@ class Library : public QMainWindow {
         bar->addStretch();
         tabs->addTab(panel,title);
     }
+
+    QLabel *sectionLabel(const QString &text) {
+        auto label=new QLabel(text);
+        label->setObjectName("sectionTitle");
+        return label;
+    }
+
+    QTableWidget *makeMiniTable(QStringList columns) {
+        auto table=new QTableWidget(0,columns.size());
+        table->setHorizontalHeaderLabels(columns);
+        table->setSelectionBehavior(QAbstractItemView::SelectRows);
+        table->setSelectionMode(QAbstractItemView::SingleSelection);
+        table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        table->setAlternatingRowColors(true);
+        table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+        table->setShowGrid(false);
+        table->verticalHeader()->hide();
+        table->verticalHeader()->setDefaultSectionSize(40);
+        table->setMinimumHeight(132);
+        return table;
+    }
+
+    QWidget *buildMyPage() {
+        auto page=new QWidget;
+        auto layout=new QHBoxLayout(page);
+        layout->setContentsMargins(0,0,0,0);
+        layout->setSpacing(20);
+
+        auto card=new QFrame;
+        card->setObjectName("readerCard");
+        card->setFixedWidth(252);
+        auto box=new QVBoxLayout(card);
+        box->setContentsMargins(26,26,26,24);
+        box->setSpacing(4);
+
+        auto avatar=new QLabel("读");
+        avatar->setObjectName("readerAvatar");
+        avatar->setFixedSize(54,54);
+        avatar->setAlignment(Qt::AlignCenter);
+        box->addWidget(avatar);
+
+        myName=new QLabel("读者");
+        myName->setObjectName("readerName");
+        box->addWidget(myName);
+
+        myType=new QLabel("—");
+        myType->setObjectName("readerMeta");
+        box->addWidget(myType);
+
+        box->addSpacing(16);
+        auto divider=new QFrame;
+        divider->setObjectName("cardDivider");
+        divider->setFixedHeight(1);
+        box->addWidget(divider);
+        box->addSpacing(14);
+
+        auto quotaTitle=new QLabel("可借额度");
+        quotaTitle->setObjectName("readerLabel");
+        box->addWidget(quotaTitle);
+
+        myQuota=new QLabel("0 / 5");
+        myQuota->setObjectName("readerQuota");
+        box->addWidget(myQuota);
+
+        myRule=new QLabel("借期 30 天<br>可续借 1 次");
+        myRule->setObjectName("readerMeta");
+        myRule->setTextFormat(Qt::RichText);
+        myRule->setWordWrap(true);
+        box->addWidget(myRule);
+
+        box->addStretch();
+        layout->addWidget(card);
+
+        auto right=new QWidget;
+        auto rbox=new QVBoxLayout(right);
+        rbox->setContentsMargins(0,0,0,0);
+        rbox->setSpacing(10);
+
+        rbox->addWidget(sectionLabel("当前借阅"));
+        auto current=makeMiniTable({"书名","借出日期","应还日期","续借","操作"});
+        tables["myLoans"]=current;
+        current->horizontalHeader()->setSectionResizeMode(4,QHeaderView::Fixed);
+        current->setColumnWidth(4,150);
+        rbox->addWidget(current,1);
+
+        rbox->addWidget(sectionLabel("我的预约"));
+        auto holds=makeMiniTable({"书名","状态","保留至"});
+        tables["myHolds"]=holds;
+        holds->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(holds,&QTableWidget::customContextMenuRequested,this,[this,holds](const QPoint &pos){
+            auto item=holds->itemAt(pos);
+            if(!item) return;
+            auto cell=holds->item(item->row(),0);
+            if(!cell) return;
+            int id=cell->data(Qt::UserRole).toInt();
+            if(id<=0) return;
+            if(QMessageBox::question(this,"取消预约","确定取消这条预约吗？",QMessageBox::Yes|QMessageBox::No)!=QMessageBox::Yes) return;
+            try {
+                request({{"op","cancel"},{"token",token},{"id",id}});
+                refresh();
+                statusBar()->showMessage("已取消预约");
+            } catch(const Failure &e){ QMessageBox::warning(this,"操作提示",e.message); }
+        });
+        rbox->addWidget(holds,1);
+
+        rbox->addWidget(sectionLabel("借阅历史"));
+        auto history=makeMiniTable({"书名","借出日期","归还日期","续借"});
+        tables["myHistory"]=history;
+        rbox->addWidget(history,1);
+
+        layout->addWidget(right,1);
+
+        auto scroll=new QScrollArea;
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setWidget(page);
+        return scroll;
+    }
+
+    void fillMy() {
+        auto me=snapshot["me"].toArray();
+        int limit=5, days=30, renews=1;
+        if(!me.isEmpty()) {
+            auto m=me.first().toArray();
+            limit=m[2].toInt(); days=m[3].toInt(); renews=m[4].toInt();
+            if(myName) myName->setText(m[0].toString());
+            if(myType) myType->setText(m[1].toString());
+            if(myRule) myRule->setText(QString("借期 %1 天<br>可续借 %2 次")
+                .arg(days).arg(renews));
+        }
+        auto loans=snapshot["loans"].toArray();
+        QList<QJsonArray> current,history;
+        for(const auto &v:loans) {
+            auto row=v.toArray();
+            if(row[6].isNull()) current.append(row); else history.append(row);
+        }
+        if(myQuota) myQuota->setText(QString("%1 / %2").arg(current.size()).arg(limit));
+
+        auto fill=[&](QTableWidget *table,const QList<QJsonArray> &rows,auto mapper){
+            if(!table) return;
+            QSignalBlocker block(table);
+            table->setRowCount(0);
+            if(rows.isEmpty()) {
+                table->insertRow(0);
+                table->setItem(0,0,new QTableWidgetItem("暂无记录"));
+                for(int j=1;j<table->columnCount();++j) table->setItem(0,j,new QTableWidgetItem(""));
+                return;
+            }
+            for(const auto &row:rows) {
+                int i=table->rowCount();
+                table->insertRow(i);
+                auto cells=mapper(row);
+                for(int j=0;j<table->columnCount();++j)
+                    table->setItem(i,j,new QTableWidgetItem(j<cells.size()?cells[j]:"—"));
+            }
+        };
+
+        auto loanTable=tables.value("myLoans");
+        if(loanTable) {
+            QSignalBlocker block(loanTable);
+            loanTable->setRowCount(0);
+            if(current.isEmpty()) {
+                loanTable->insertRow(0);
+                loanTable->setItem(0,0,new QTableWidgetItem("暂无在借图书"));
+                for(int j=1;j<loanTable->columnCount();++j) loanTable->setItem(0,j,new QTableWidgetItem(""));
+            }
+            for(const auto &l:current) {
+                int i=loanTable->rowCount();
+                loanTable->insertRow(i);
+                loanTable->setItem(i,0,new QTableWidgetItem(l[2].toString()));
+                loanTable->setItem(i,1,new QTableWidgetItem(l[4].toString()));
+                loanTable->setItem(i,2,new QTableWidgetItem(l[5].toString()));
+                loanTable->setItem(i,3,new QTableWidgetItem(QString("%1 / %2").arg(l[7].toInt()).arg(renews)));
+                int loanId=l[0].toInt();
+                auto actions=new QWidget;
+                actions->setObjectName("actionCell");
+                auto box=new QHBoxLayout(actions);
+                box->setContentsMargins(0,0,0,0);
+                box->setSpacing(6);
+                auto renewButton=new QPushButton("续借");
+                renewButton->setObjectName("miniBtn");
+                renewButton->setFixedHeight(26);
+                connect(renewButton,&QPushButton::clicked,this,[this,loanId]{ doLoanAction("renew",loanId); });
+                auto backButton=new QPushButton("归还");
+                backButton->setObjectName("miniBtnGhost");
+                backButton->setFixedHeight(26);
+                connect(backButton,&QPushButton::clicked,this,[this,loanId]{ doLoanAction("return",loanId); });
+                box->addWidget(renewButton);
+                box->addWidget(backButton);
+                box->addStretch();
+                loanTable->setCellWidget(i,4,actions);
+            }
+        }
+        QList<QJsonArray> holdRows;
+        for(const auto &v:snapshot["holds"].toArray()) holdRows.append(v.toArray());
+        fill(tables.value("myHolds"),holdRows,[](const QJsonArray &h){
+            return QStringList{h[2].toString(),
+                               h[3].isNull()?"排队中":"已到书",
+                               h[4].isNull()?"—":h[4].toString()};
+        });
+        fill(tables.value("myHistory"),history,[](const QJsonArray &l){
+            return QStringList{l[2].toString(), l[4].toString(), l[6].toString(), QString::number(l[7].toInt())};
+        });
+        auto currentTable=tables.value("myLoans");
+        if(currentTable) {
+            for(int i=0;i<currentTable->rowCount() && i<current.size();++i) {
+                if(auto cell=currentTable->item(i,0))
+                    cell->setData(Qt::UserRole,current[i][0].toInt());
+            }
+        }
+        auto holdTable=tables.value("myHolds");
+        if(holdTable) {
+            for(int i=0;i<holdTable->rowCount() && i<holdRows.size();++i) {
+                if(auto cell=holdTable->item(i,0))
+                    cell->setData(Qt::UserRole,holdRows[i][0].toInt());
+            }
+        }
+    }
+
+    void doLoanAction(const QString &op,int id) {
+        try {
+            request({{"op",op},{"token",token},{"id",id}});
+            refresh();
+            statusBar()->showMessage(op=="renew"?"已续借，应还日期已顺延":"已归还",8000);
+        } catch(const Failure &e){ QMessageBox::warning(this,"操作提示",e.message); }
+    }
+
 public:
     Library(Object login,QString name):token(login["token"].toString()) {
         bool admin=login["admin"].toBool();
-        setWindowTitle("校园图书馆 · "+name);
-        resize(1024,640);
+        setWindowTitle("中大图书馆 · "+name);
+        auto screen=QGuiApplication::primaryScreen();
+        auto area=screen?screen->availableGeometry():QRect(0,0,1440,900);
+        resize(qMin(1440,int(area.width()*0.9)),qMin(940,int(area.height()*0.9)));
+        setMinimumSize(1120,700);
         auto central=new QWidget;
         setCentralWidget(central);
         auto layout=new QVBoxLayout(central);
-        auto bar=new QHBoxLayout;
-        layout->addLayout(bar);
-        layout->setContentsMargins(28,22,28,14);
-        auto masthead=new QLabel("校园图书馆");
+        layout->setContentsMargins(0,0,0,0);
+        layout->setSpacing(0);
+
+        auto appbar=new QFrame;
+        appbar->setObjectName("appbar");
+        appbar->setFixedHeight(76);
+        auto bar=new QHBoxLayout(appbar);
+        bar->setContentsMargins(30,0,30,0);
+        bar->setSpacing(14);
+        bar->addWidget(new LogoMark(QColor("#ffffff")));
+        auto masthead=new QLabel("中大图书馆");
         masthead->setObjectName("masthead");
         bar->addWidget(masthead);
-        bar->addSpacing(15);
-        bar->addWidget(new QLabel(admin?"馆务目录":"读者目录"));
+        auto sub=new QLabel(admin?"馆务目录":"读者目录");
+        sub->setObjectName("appbarSub");
+        bar->addWidget(sub);
         bar->addStretch();
         auto button=new QPushButton("刷新数据");
+        button->setObjectName("ghost");
         bar->addWidget(button);
         connect(button,&QPushButton::clicked,this,[this]{
             try {refresh();} catch(const Failure &e){QMessageBox::warning(this,"刷新失败",e.message);}
         });
-        layout->addWidget(tabs);
+        layout->addWidget(appbar);
+
+        auto body=new QHBoxLayout;
+        body->setContentsMargins(0,0,0,0);
+        body->setSpacing(0);
+        auto navigation=new QListWidget;
+        navigation->setObjectName("navigation");
+        navigation->setFixedWidth(176);
+        navigation->setAccessibleName("主导航");
+        body->addWidget(navigation);
+        auto content=new QWidget;
+        content->setObjectName("content");
+        auto contentLayout=new QVBoxLayout(content);
+        contentLayout->setContentsMargins(26,22,26,18);
+        contentLayout->setSpacing(0);
+        tabs->tabBar()->hide();
+        contentLayout->addWidget(tabs);
+        body->addWidget(content,1);
+        layout->addLayout(body,1);
         using Actions=QList<QPair<QString,QString>>;
-        page("books","馆藏检索",{"书目号","ISBN","书名","作者","总册数","可借"},
-             admin?Actions{{"book","登记 / 更新书目"},{"copies","新增馆藏册"}}:Actions{{"borrow","借书"},{"reserve","预约"}});
-        page("loans","借阅记录",{"借阅号","读者","书名","馆藏号","借出","到期","归还","续借次数","状态"},
-             admin?Actions{}:Actions{{"return","归还"},{"renew","续借"}});
-        page("holds","预约记录",{"预约号","读者","书名","保留馆藏号","保留至"},admin?Actions{}:Actions{{"cancel","取消预约"}});
-        if(admin) {
-            page("users","账号管理",{"编号","账号","角色"},{{"user","新建读者"},{"rules","借阅规则"}});
-            page("stats","借阅排行",{"书名","ISBN","借阅量"},{});
-        }
+        if(!admin){home=new QScrollArea;home->setWidgetResizable(true);home->setFrameShape(QFrame::NoFrame);tabs->addTab(home,"发现");}
+        page("books","馆藏检索",{"书目号","ISBN","书名","作者","分类","出版社","年份","总册数","可借"},
+             admin?Actions{{"book","登记 / 更新书目"},{"media","编辑封面与简介"},{"copies","新增馆藏册"},{"bookoff","注销书目"},{"bookon","恢复书目"}}
+                  :Actions{{"borrow","借书"},{"reserve","预约"}});
+        tabs->addTab(buildMyPage(),"我的借阅");
+        for(int i=0;i<tabs->count();++i)navigation->addItem(tabs->tabText(i));
+        connect(navigation,&QListWidget::currentRowChanged,tabs,&QTabWidget::setCurrentIndex);
+        connect(tabs,&QTabWidget::currentChanged,navigation,[navigation](int index){navigation->setCurrentRow(index);});
+        navigation->setCurrentRow(0);
         refresh();
     }
 };
@@ -257,33 +997,123 @@ int main(int argc,char **argv) {
     QApplication app(argc,argv);
     app.setStyle("Fusion");
     app.setStyleSheet(R"(
-        QWidget {font:10pt 'Microsoft YaHei UI';color:#20354a;background:#faf8f3;}
-        QLabel#masthead {font:bold 23pt 'SimSun';color:#153555;}
-        QLabel#heading {font:bold 17pt 'SimSun';padding:4px 0;color:#193858;}
-        QLabel#caption {font-size:10pt;color:#53687a;}
-        QFrame#record {background:#f2efe7;border:1px solid #d9d6cd;}
+        QWidget {font:10pt 'Microsoft YaHei UI';color:#3d3d3d;background:#faf8f4;}
+        QLabel {background:transparent;}
+
+        QFrame#appbar {background:#343a40;border:0;}
+        QLabel#masthead {font:bold 21pt 'SimSun','宋体';color:#ffffff;background:transparent;letter-spacing:3px;}
+        QLabel#appbarSub {color:#a9b0b6;background:transparent;font-size:9pt;letter-spacing:2px;}
+        QPushButton#ghost {background:transparent;color:#ffffff;border:1px solid rgba(255,255,255,.45);border-radius:16px;padding:7px 18px;}
+        QPushButton#ghost:hover {background:rgba(255,255,255,.12);border-color:#ffffff;}
+
+        QWidget#content {background:#faf8f4;}
+        QLabel#heading {font:bold 15pt 'SimSun','宋体';color:#333333;padding:4px 0;}
+        QLabel#caption {color:#8a8378;font-size:9pt;letter-spacing:1px;}
+        QLabel#masthead2 {font:bold 18pt 'SimSun','宋体';color:#ffffff;}
+
+        QListWidget#navigation {background:#1b262f;border:0;padding:14px 0;color:#c3ccd3;outline:0;}
+        QListWidget#navigation::item {padding:14px 22px;border:0;border-left:3px solid transparent;color:#c3ccd3;}
+        QListWidget#navigation::item:hover {background:rgba(255,255,255,.05);color:#ffffff;}
+        QListWidget#navigation::item:selected {background:rgba(183,45,34,.20);color:#ffffff;border-left:3px solid #b72d22;}
+
+        QPushButton {background:#b72d22;color:white;border:0;border-radius:17px;padding:8px 20px;}
+        QPushButton:hover {background:#dc5947;}
+        QPushButton:disabled {background:#e2ddd3;color:#a9a49a;}
+        QPushButton#secondary {background:transparent;color:#b72d22;border:1px solid #e0d9cc;}
+        QPushButton#secondary:hover {background:#fdf6f5;border-color:#b72d22;}
+        QPushButton#secondary:disabled {background:transparent;color:#c3bcb0;border-color:#ece7de;}
+
+        QLineEdit {background:white;border:1px solid #e0d9cc;border-radius:8px;padding:9px 12px;color:#333333;}
+        QLineEdit:focus {border:1px solid #b72d22;}
+        QComboBox {background:white;border:1px solid #e0d9cc;border-radius:8px;padding:6px 12px;color:#333333;}
+        QComboBox QAbstractItemView {background:white;border:1px solid #e0d9cc;selection-background-color:#f6e7e4;selection-color:#333333;}
+
+        QTabWidget::pane {border:0;background:#faf8f4;}
+        QTabBar::tab {background:#efe9df;border-radius:6px;margin:2px;padding:9px 16px;color:#6b6259;}
+        QTabBar::tab:selected {background:#b72d22;color:#ffffff;}
+
+        QTableWidget {background:white;alternate-background-color:#fdfcfa;border:1px solid #e6e1d8;
+                      selection-background-color:#f3ddda;selection-color:#333333;}
+        QTableWidget::item {padding:7px 6px;border-bottom:1px solid #f0ece4;}
+        QTableWidget::item:hover {background:#fbf5f3;}
+        QHeaderView::section {background:#f3efe7;color:#5a5a5a;border:0;border-bottom:1px solid #e6e1d8;padding:9px;font-weight:bold;}
+
+        QListWidget#bookList {background:transparent;border:0;outline:0;}
+        QListWidget#bookList::item {background:transparent;border:0;}
+        QListWidget#bookList::item:selected {background:transparent;color:#333333;}
+        QFrame#bookCard {background:#ffffff;border:1px solid #ece7de;border-radius:12px;}
+        QFrame#bookCard:hover {border-color:#d8cfc0;background:#fffdfa;}
+        QFrame#bookCard[selected="true"] {border-color:#dcb7b0;background:#fdf6f5;}
+        QFrame#bookCard QLabel {background:transparent;}
+        QLabel#cardCover {background:#f3efe7;border-radius:3px;}
+        QLabel#cardTitle {font:bold 13pt 'SimSun','宋体';color:#333333;}
+        QLabel#cardMeta {color:#8a8378;font-size:9pt;}
+        QLabel#cardTag {background:#f3efe7;color:#6b6259;border-radius:9px;padding:2px 9px;font-size:8.5pt;}
+        QLabel#cardTagGreen {background:#e9f2ec;color:#2f7654;border-radius:9px;padding:2px 9px;font-size:8.5pt;}
+        QLabel#cardTagGray {background:#f0ece4;color:#8a8378;border-radius:9px;padding:2px 9px;font-size:8.5pt;}
+        QLabel#cardTagRed {background:#f8e9e7;color:#b72d22;border-radius:9px;padding:2px 9px;font-size:8.5pt;}
+
+        QListWidget#bookList QScrollBar:vertical,
+        QScrollArea QScrollBar:vertical {background:transparent;width:10px;margin:2px;}
+        QListWidget#bookList QScrollBar::handle:vertical,
+        QScrollArea QScrollBar::handle:vertical {background:#d8d2c7;border-radius:5px;min-height:32px;}
+        QListWidget#bookList QScrollBar::handle:vertical:hover,
+        QScrollArea QScrollBar::handle:vertical:hover {background:#c3bcb0;}
+        QListWidget#bookList QScrollBar::add-line:vertical,
+        QListWidget#bookList QScrollBar::sub-line:vertical,
+        QScrollArea QScrollBar::add-line:vertical,
+        QScrollArea QScrollBar::sub-line:vertical {height:0;border:0;background:none;}
+        QListWidget#bookList QScrollBar::add-page:vertical,
+        QListWidget#bookList QScrollBar::sub-page:vertical,
+        QScrollArea QScrollBar::add-page:vertical,
+        QScrollArea QScrollBar::sub-page:vertical {background:none;}
+
+        QFrame#record {background:white;border:1px solid #e6e1d8;border-radius:10px;}
         QFrame#record QLabel {background:transparent;}
-        QPushButton {background:#224562;color:white;border:0;padding:8px 16px;}
-        QPushButton:hover {background:#315c7b;}
-        QPushButton:disabled {background:#deddd7;color:#606972;}
-        QLineEdit {background:white;border:1px solid #a7b0b2;padding:9px;color:#20354a;}
-        QLineEdit:focus {border:1px solid #244d71;}
-        QTabWidget::pane {border:0;border-top:1px solid #b8bab4;}
-        QTabBar::tab {padding:12px 17px;color:#51616d;}
-        QTabBar::tab:selected {color:#193858;border-bottom:3px solid #193858;}
-        QTableWidget {background:#fffefa;alternate-background-color:#f7f5ef;border:0;
-                      selection-background-color:#dce6ee;selection-color:#153555;}
-        QTableWidget::item {padding:4px;border-bottom:1px solid #e5e3dc;}
-        QHeaderView::section {background:#eeede6;color:#394f62;border:0;padding:8px;}
-        QSplitter::handle {background:#faf8f3;width:12px;}
+
+        QFrame#readerCard {background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #232f39,stop:1 #1b262f);border-radius:16px;}
+        QFrame#readerCard QLabel {background:transparent;color:#ffffff;}
+        QFrame#readerCard QLabel#readerAvatar {background:#b72d22;border-radius:27px;color:#ffffff;font:bold 17pt 'SimSun','宋体';}
+        QFrame#readerCard QLabel#readerName {font:bold 15pt 'SimSun','宋体';color:#ffffff;letter-spacing:2px;}
+        QFrame#readerCard QLabel#readerMeta {color:#a9b0b6;font-size:9pt;line-height:1.6;}
+        QFrame#readerCard QLabel#readerLabel {color:#8d96a0;font-size:9pt;letter-spacing:1px;}
+        QFrame#readerCard QLabel#readerQuota {font:bold 21pt 'SimSun','宋体';color:#c7a779;}
+        QFrame#cardDivider {background:rgba(255,255,255,.14);border:0;}
+        QLabel#sectionTitle {font:bold 12pt 'SimSun','宋体';color:#333333;padding:2px 0;}
+        QWidget#actionCell {background:transparent;}
+        QPushButton#miniBtn {background:#b72d22;color:#ffffff;border:0;border-radius:12px;padding:2px 14px;font-size:9pt;}
+        QPushButton#miniBtn:hover {background:#dc5947;}
+        QPushButton#miniBtnGhost {background:transparent;color:#b72d22;border:1px solid #e0d9cc;border-radius:12px;padding:2px 14px;font-size:9pt;}
+        QPushButton#miniBtnGhost:hover {border-color:#b72d22;background:#fdf6f5;}
+        QFrame#feature {background:#1b262f;border-radius:12px;}
+        QFrame#feature QLabel {background:transparent;color:#ffffff;}
+
+        QToolButton#shelfTile {background:white;border:1px solid #e6e1d8;border-radius:10px;padding:10px;color:#333333;}
+        QToolButton#shelfTile:hover {border:1px solid #b72d22;background:#fdf6f5;}
+        QPushButton#bookLink {background:transparent;color:#b72d22;padding:3px;}
+        QPushButton#bookLink:hover {text-decoration:underline;}
+
+        QScrollArea {background:#faf8f4;border:0;}
+        QScrollArea > QWidget > QWidget {background:#faf8f4;}
+        QSplitter::handle {background:#faf8f4;width:12px;}
+        QStatusBar {background:#f3efe7;color:#8a8378;padding:3px 10px;}
+        QDialog {background:#faf8f4;}
+        QMessageBox {background:#faf8f4;}
     )");
     for(;;) {
         Object login{{"op","login"}};
-        if(!form(nullptr,"校园图书馆 · 登录",{{"name","账号",{}},{"password","密码",{}}},login)) return 0;
+        if(!form(nullptr,"中大图书馆 · 登录",{{"name","账号",{}},{"password","密码",{}}},login)) return 0;
         try {
-            Library window(request(login),login["name"].toString());
+            auto session=request(login);
+            if(session["admin"].toBool()) {
+                QMessageBox::information(nullptr,"请使用管理端","馆员账号请用 LibraryAdmin 管理端登录。");
+                continue;
+            }
+            Library window(session,login["name"].toString());
             window.show();
             return app.exec();
         } catch(const Failure &e){QMessageBox::warning(nullptr,"登录提示",e.message);}
     }
 }
+
+

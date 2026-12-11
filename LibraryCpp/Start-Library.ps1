@@ -14,3 +14,4 @@ if ($LASTEXITCODE -ne 0) { exit 1 }
 Write-Host 'Save any new library passwords printed above. Keep this window open.'
 & $server.FullName
 exit $LASTEXITCODE
+

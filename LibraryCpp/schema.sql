@@ -1,29 +1,65 @@
 CREATE DATABASE IF NOT EXISTS campus_library CHARACTER SET utf8mb4;
 USE campus_library;
+
+CREATE TABLE IF NOT EXISTS reader_types (
+ id INT AUTO_INCREMENT PRIMARY KEY,
+ name VARCHAR(32) NOT NULL UNIQUE,
+ max_books INT NOT NULL,
+ loan_days INT NOT NULL,
+ renew_count INT NOT NULL,
+ renew_days INT NOT NULL,
+ fine_per_day DECIMAL(6,2) NOT NULL DEFAULT 0.20
+) ENGINE=InnoDB;
+
+INSERT IGNORE INTO reader_types(id,name,max_books,loan_days,renew_count,renew_days,fine_per_day) VALUES
+ (1,'本科生',5,30,1,15,0.20),
+ (2,'研究生',10,60,2,30,0.10),
+ (3,'教职工',20,90,3,30,0.05);
+
 CREATE TABLE IF NOT EXISTS users (
- id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(64) NOT NULL UNIQUE,
- password_hash CHAR(96) NOT NULL, role ENUM('reader','admin') NOT NULL
+ id INT AUTO_INCREMENT PRIMARY KEY,
+ name VARCHAR(64) NOT NULL UNIQUE,
+ password_hash CHAR(96) NOT NULL,
+ role ENUM('reader','admin') NOT NULL,
+ type_id INT NOT NULL DEFAULT 1,
+ active TINYINT NOT NULL DEFAULT 1,
+ FOREIGN KEY(type_id) REFERENCES reader_types(id)
 ) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS books (
- id INT AUTO_INCREMENT PRIMARY KEY, isbn VARCHAR(32) NOT NULL UNIQUE,
- title VARCHAR(160) NOT NULL, author VARCHAR(120) NOT NULL
+ id INT AUTO_INCREMENT PRIMARY KEY,
+ isbn VARCHAR(32) NOT NULL UNIQUE,
+ title VARCHAR(160) NOT NULL,
+ author VARCHAR(120) NOT NULL,
+ category VARCHAR(32) NOT NULL DEFAULT '未分类',
+ publisher VARCHAR(80) NOT NULL DEFAULT '',
+ pub_year INT NOT NULL DEFAULT 0,
+ active TINYINT NOT NULL DEFAULT 1
 ) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS copies (
  id INT AUTO_INCREMENT PRIMARY KEY, book INT NOT NULL, FOREIGN KEY(book) REFERENCES books(id)
 ) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS loans (
  id INT AUTO_INCREMENT PRIMARY KEY, reader INT NOT NULL, copy INT NOT NULL,
  borrowed DATETIME NOT NULL, due DATETIME NOT NULL, returned DATETIME, renewals INT NOT NULL DEFAULT 0,
+ fine DECIMAL(6,2) NOT NULL DEFAULT 0,
  active_copy INT GENERATED ALWAYS AS (IF(returned IS NULL,copy,NULL)) STORED UNIQUE,
  FOREIGN KEY(reader) REFERENCES users(id), FOREIGN KEY(copy) REFERENCES copies(id)
 ) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS holds (
  id INT AUTO_INCREMENT PRIMARY KEY, reader INT NOT NULL, book INT NOT NULL,
  copy INT UNIQUE, expires DATETIME, UNIQUE(reader,book),
  FOREIGN KEY(copy) REFERENCES copies(id), FOREIGN KEY(book) REFERENCES books(id), FOREIGN KEY(reader) REFERENCES users(id)
 ) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS rules (
  id INT PRIMARY KEY, max_books INT NOT NULL, days INT NOT NULL, renew_count INT NOT NULL,
  renew_days INT NOT NULL, hold_hours INT NOT NULL
 ) ENGINE=InnoDB;
 INSERT IGNORE INTO rules VALUES(1,5,30,1,15,48);
+
+INSERT IGNORE INTO books(isbn,title,author,category,publisher,pub_year) VALUES
+ ('DEMO-001','数据库系统导论','课程演示','计算机','高等教育出版社',2023);

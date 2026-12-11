@@ -11,3 +11,7 @@ target_link_libraries(LibraryServer PRIVATE Qt6::Network Qt6::Sql)
 qt_add_resources(LibraryServer schema PREFIX "/" FILES schema.sql)
 add_executable(LibraryClient client.cpp)
 target_link_libraries(LibraryClient PRIVATE Qt6::Widgets Qt6::Network)
+
+add_executable(LibraryAdmin admin.cpp)
+target_link_libraries(LibraryAdmin PRIVATE Qt6::Widgets Qt6::Network)
+

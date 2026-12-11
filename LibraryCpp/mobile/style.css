@@ -1,0 +1,29 @@
+*{box-sizing:border-box}body{margin:0;background:#faf8f3;color:#20354a;font:16px/1.55 system-ui,sans-serif}main{max-width:640px;margin:auto;padding:20px}header,footer,nav{display:flex;align-items:center;gap:12px}header{border-bottom:2px solid #234460;padding-bottom:12px}header span{color:#546674}h1,h2,h3{font-family:Georgia,"Songti SC",SimSun,serif}h1{font-size:30px;margin:0}h3{margin:0;font-size:21px}button,input{font:inherit;padding:10px 14px}button{cursor:pointer;color:white;background:#244663;border:0}input{width:100%;border:1px solid #a8b1b4;background:#fffefa}label{display:block;margin-bottom:14px}nav,footer{margin:16px 0}nav button,footer button{background:transparent;color:#274761}nav button[aria-current=true]{border-bottom:3px solid}article{border-bottom:1px solid #d2d0c7;padding:16px 0}article p{color:#46596a;margin:6px 0 12px}article button{margin-right:8px}button:disabled{opacity:.55}#message{position:sticky;bottom:8px;background:#e9ede8;padding:8px 12px}#message:empty{display:none}
+
+body{background:#f5f5f7;color:#1d1d1f;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+main{padding:24px 18px}header{border:none;align-items:baseline}h1,h2,h3{font-family:inherit;letter-spacing:-.035em}h1{font-size:34px}
+button{border-radius:12px;background:#0068cc;min-height:44px}input{border:1px solid #d4d4da;border-radius:12px;background:white}
+nav{background:#e7e7ec;border-radius:12px;padding:3px;gap:3px}nav button{flex:1;color:#38383c}
+nav button[aria-current=true]{background:white;border:0;box-shadow:0 1px 4px #0002}
+article,form{background:white;border:0;border-radius:18px;margin:14px 0;padding:18px}
+article::after{content:"";display:block;clear:both}
+.jacket{float:left;position:relative;overflow:hidden;width:84px;height:118px;margin:0 15px 6px 0;padding:12px 8px;box-sizing:border-box;background:linear-gradient(155deg,#2e5261 48%,#446d79 48%,#446d79 75%,#283d50 75%);color:white;border-radius:3px 7px 7px 3px;box-shadow:0 3px 7px #0002;display:flex;flex-direction:column;justify-content:space-between}
+.jacket strong{font-size:14px;line-height:1.25;overflow:hidden}.jacket small{font-size:10px}.jacket img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#f5f5f7}
+article p{font-size:14px;color:#53535b;overflow-wrap:anywhere}#message{border-radius:12px}
+
+#list h2{font-size:20px;margin:24px 0 10px}
+.spotlight{background:#e7ebdf;padding:22px 18px;min-height:165px}
+.spotlight h3{font-family:Georgia,"Songti SC",serif;font-size:24px}
+.spotlight .jacket{width:91px;height:127px}
+.shelf{display:flex;overflow-x:auto;gap:16px;padding:4px 2px 14px}
+.shelfbook{flex:0 0 105px;background:transparent;padding:0;margin:0}
+.shelfbook .jacket{float:none;margin:0 0 9px;width:100px;height:138px}
+.shelfbook h3{font-size:16px}
+.shelfbook a,.shelfbook button{display:inline-flex;align-items:center;min-height:44px;color:#215466;background:transparent;padding:0}
+.shelfbook:nth-child(2) .jacket{background:linear-gradient(145deg,#853e46 65%,#b57668 65%)}
+.shelfbook:nth-child(3) .jacket{background:linear-gradient(145deg,#675839 65%,#988451 65%)}
+
+main{padding-bottom:105px}#desk nav{position:fixed;bottom:0;left:0;right:0;z-index:3;max-width:640px;margin:0 auto;border-radius:16px 16px 0 0;padding:6px 8px max(7px,env(safe-area-inset-bottom));background:#f4f4f8f5;border:1px solid #dddde2}
+.heroTile,.shelfTile{color:#19191c;display:inline-flex;flex-direction:column;align-items:start;text-align:left;background:white;border-radius:16px;gap:5px;padding:14px;vertical-align:top;margin:4px;max-width:100%}
+.heroTile{width:100%;margin:0;display:grid;grid-template-columns:105px 1fr;align-content:center;align-items:center;column-gap:20px;background:#e9ecf4;padding:24px 18px}
+.heroTile .jacket{grid-row:1 / 4;width:105px;height:146px}.heroTile strong{font-size:22px}.heroTile .jacket strong{font-size:15px}.shelfTile{flex:0 0 130px;width:130px}.shelfTile .jacket{width:100px;height:140px;align-self:center}.jacket img{object-fit:contain}.back{background:transparent;color:#005eb8;padding-left:0}.detail{text-align:center}.detail .jacket{float:none;margin:0 auto 18px;width:130px;height:180px}.detail+p,#list>p{white-space:pre-line}.shelfTile:focus-visible,.heroTile:focus-visible{outline:3px solid #007aff}
