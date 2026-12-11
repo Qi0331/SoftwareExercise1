@@ -86,4 +86,10 @@ const server=https.createServer({
   }catch{fail(503,'无法联系图书馆服务端，请检查电脑上的服务端窗口。');}
 });
 server.requestTimeout=10000;
+server.on('error', error => {
+  if (error.code === 'EADDRNOTAVAIL') console.error('网络地址已变化，请连接 Wi-Fi 或热点后重新运行 Start-Mobile.cmd。');
+  else if (error.code === 'EADDRINUSE') console.error('手机端口 8443 已被占用，请检查是否已打开手机服务窗口。');
+  else console.error(error.message);
+  process.exitCode = 1;
+});
 server.listen(8443,address,()=>console.log('手机浏览器地址：https://'+address+':8443'));

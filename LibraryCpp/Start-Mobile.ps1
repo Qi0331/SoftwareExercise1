@@ -1,11 +1,14 @@
 $ErrorActionPreference = 'Stop'
-$choices = @(Get-NetIPConfiguration | Where-Object {$_.IPv4DefaultGateway -and $_.IPv4Address} | ForEach-Object {$_.IPv4Address.IPAddress} | Select-Object -Unique)
-if (!$choices.Count) { throw 'Connect the PC to Wi-Fi or a hotspot and retry.' }
-$ip = $choices[0]
+$connected = @(Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway } |
+    ForEach-Object { $_.InterfaceIndex })
+$choices = @(Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred |
+    Where-Object { $_.InterfaceIndex -in $connected -and $_.IPAddress -notlike '169.254.*' })
+if (!$choices.Count) { throw 'Connect the PC to Wi-Fi or a phone hotspot and retry.' }
+$ip = $choices[0].IPAddress
 if ($choices.Count -gt 1) {
-    $choices | ForEach-Object {Write-Host $_}
-    $ip = Read-Host 'Choose the IPv4 address on the same Wi-Fi as your phone'
-    if ($ip -notin $choices) {throw 'Unknown address'}
+    $choices | ForEach-Object { Write-Host ($_.InterfaceAlias + '  ' + $_.IPAddress) }
+    $ip = Read-Host 'Choose the IPv4 address on the same network as your phone'
+    if ($ip -notin $choices.IPAddress) { throw 'Choose an address from the displayed list.' }
 }
 $dir = Join-Path $env:LOCALAPPDATA "CampusLibrary\tls-$ip"
 New-Item -ItemType Directory -Force $dir | Out-Null
