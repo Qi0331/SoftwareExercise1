@@ -19,5 +19,9 @@ if (!(Test-Path $cert) -or !(Test-Path $key)) {
     if ($LASTEXITCODE) { throw 'Certificate generation failed' }
 }
 & openssl x509 -in $cert -noout -fingerprint -sha256
+$config = Get-ChildItem -LiteralPath $PSScriptRoot -Directory |
+    ForEach-Object { Join-Path $_.FullName 'library-ports.json' } |
+    Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if ($config) { $env:LIBRARY_PORT = (Get-Content -Raw -LiteralPath $config | ConvertFrom-Json).tcp }
 & node (Join-Path $PSScriptRoot 'mobile\gateway.mjs') $ip $dir
 exit $LASTEXITCODE

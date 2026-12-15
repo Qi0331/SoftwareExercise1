@@ -5,7 +5,7 @@ window.LibraryApi = (function () {
   const API_HOST = (function () {
     const host = location.hostname;
     const local = !host || host === "localhost" || host === "127.0.0.1";
-    return "http://" + (local ? "127.0.0.1" : host) + ":8766/api";
+    return "http://" + (local ? "127.0.0.1" : host) + ":" + (window.libraryHttpPort || 8766) + "/api";
   })();
   const BASE = localStorage.getItem("campus-api-base") || API_HOST;
   let token = localStorage.getItem("campus-token") || "";
@@ -74,6 +74,7 @@ window.LibraryApi = (function () {
 
     view() { return post({ op: "view" }); },
     borrow(id) { return post({ op: "borrow", id: id }); },
+    lend(id, readerId) { return post({ op: "borrow", id, readerId }); },
     reserve(id) { return post({ op: "reserve", id: id }); },
     returnLoan(id) { return post({ op: "return", id: id }); },
     renew(id) { return post({ op: "renew", id: id }); },

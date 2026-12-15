@@ -26,7 +26,7 @@ const files=new Map(['index.html','app.js','style.css'].map(name=>[
 ]));
 function backend(data) {
   return new Promise((resolve,reject)=>{
-    const socket=net.createConnection(8765,'127.0.0.1');
+    const socket=net.createConnection(Number(process.env.LIBRARY_PORT || 8765),'127.0.0.1');
     let reply='';
     socket.setEncoding('utf8');
     socket.setTimeout(6000,()=>socket.destroy(Error('timeout')));
