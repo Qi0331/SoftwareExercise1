@@ -1,12 +1,16 @@
 import https from 'node:https';
 import net from 'node:net';
 import {readFile,stat} from 'node:fs/promises';
-import {readFileSync} from 'node:fs';
+import {readFileSync,existsSync} from 'node:fs';
 import {join} from 'node:path';
 
 const [address,certDir]=process.argv.slice(2);
 if (!net.isIPv4(address) || !certDir) throw Error('请通过 Start-Mobile.cmd 启动');
 const catalog=join(process.env.LOCALAPPDATA,'CampusLibrary','catalog');
+const coverRoot = ['../LibraryWeb/assets/covers/', '../../LibraryWeb/assets/covers/']
+  .map(path => new URL(path,import.meta.url))
+  .find(path => existsSync(new URL('sources.json',path)));
+const covers = coverRoot ? JSON.parse(readFileSync(new URL('sources.json',coverRoot),'utf8')) : {};
 const mediaCache=new Map();
 async function media(id){
   if(!Number.isSafeInteger(id)||id<1)return {};
@@ -49,6 +53,15 @@ const server=https.createServer({
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'");
   const path=req.url==='/'?'/index.html':req.url;
+  const bundled = /^\/jackets\/([A-Za-z0-9-]+)\.jpg$/.exec(path);
+  if(req.method==='GET' && bundled && Object.hasOwn(covers,bundled[1])){
+    try {
+      const bytes=await readFile(new URL(bundled[1]+'.jpg',coverRoot));
+      res.setHeader('Content-Type','image/jpeg');
+      res.setHeader('Cache-Control','private, max-age=86400');
+      return res.end(bytes);
+    } catch {res.writeHead(404);return res.end();}
+  }
   const coverRoute=/^\/covers\/(\d+)\.jpg(?:\?v=\d+(?:\.\d+)?)?$/.exec(path);
   if(req.method==='GET' && coverRoute){
     try{
@@ -77,9 +90,10 @@ const server=https.createServer({
     if(result.users || result.stats)return fail(403,'请使用读者账号');
     if(data.op==='view' && result.books){
       result.media={};
-      await Promise.all(result.books.map(async ([id])=>{
+      await Promise.all(result.books.map(async ([id,code,title])=>{
         const m=await media(id);
-        result.media[id]={intro:m.intro||'',classic:!!m.classic,cover:m.cover?'/covers/'+id+'.jpg?v='+m.version:''};
+        const fallback=covers[code]?.title===title ? '/jackets/'+code+'.jpg' : '';
+        result.media[id]={intro:m.intro||'',classic:!!m.classic,cover:m.cover?'/covers/'+id+'.jpg?v='+m.version:fallback};
       }));
     }
     res.end(JSON.stringify(result));

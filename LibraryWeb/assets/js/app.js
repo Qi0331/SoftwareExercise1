@@ -328,6 +328,15 @@
 
   /* ---------------- 渲染：首页 ---------------- */
 
+  function coverImage(book) {
+    if (!/^(LIB-\d{4}|978-[0-9-]+)$/.test(book.isbn)) return "";
+    return `<img class="catalog-cover" loading="lazy" alt="" src="assets/covers/${book.isbn}.jpg">`;
+  }
+
+  document.addEventListener("error", event => {
+    if (event.target.classList?.contains("catalog-cover")) event.target.remove();
+  }, true);
+
   function renderHome() {
     const list = $("#home-books");
     if (!list) return;
@@ -341,7 +350,7 @@
       const avail = availableCount(id);
       return `
         <a class="book-card" href="book.html?id=${b.id}">
-          <div class="book-cover ${b.cover}"><span>${esc(b.title.slice(0, 8))}</span></div>
+          <div class="book-cover ${b.cover}"><span>${esc(b.title.slice(0, 8))}</span>${coverImage(b)}</div>
           <div class="book-info">
             <h5>${esc(b.title)}</h5>
             <p class="meta">${esc(b.author)}</p>
@@ -355,6 +364,18 @@
         </a>`;
     }).join("");
 
+    const ranking = $("#reader-ranking");
+    if (ranking && SERVER.online && !SERVER.user.admin) {
+      $("#reader-hot").hidden = false;
+      ranking.innerHTML = (SERVER.view.hotBooks || []).map(([id,count],i) => {
+        const b = bookById(id);
+        const stock = availableCount(id);
+        return `<a href="book.html?id=${id}"><b>${i+1}</b>
+          <div class="book-cover ${b.cover}"><span>${esc(b.title)}</span>${coverImage(b)}</div>
+          <div><strong>${esc(b.title)}</strong><p>${esc(b.author)}</p>
+          <small>${count} 次借阅 · ${stock ? "可借 "+ stock +" 册" : "查看预约"}</small></div></a>`;
+      }).join("") || "暂无借阅记录";
+    }
     const stats = $("#home-stats");
     if (stats) {
       stats.innerHTML = STATS.map((s) => `
@@ -452,7 +473,7 @@
       ].filter(Boolean).join("");
       return `
         <article class="result-item">
-          <a class="book-cover ${b.cover}" href="book.html?id=${b.id}" aria-hidden="true" tabindex="-1"><span>${esc(b.title.slice(0, 8))}</span></a>
+          <a class="book-cover ${b.cover}" href="book.html?id=${b.id}" aria-hidden="true" tabindex="-1"><span>${esc(b.title.slice(0, 8))}</span>${coverImage(b)}</a>
           <div class="result-main">
             <h3><a href="book.html?id=${b.id}">${esc(b.title)}</a></h3>
             <p class="result-meta">${esc(b.author)} 著 · ${esc(b.publisher)} · ${b.year}</p>
@@ -577,7 +598,7 @@
 
     root.innerHTML = `
       <div class="detail-top">
-        <div class="detail-cover book-cover ${b.cover}"><span>${esc(b.title)}</span></div>
+        <div class="detail-cover book-cover ${b.cover}"><span>${esc(b.title)}</span>${coverImage(b)}</div>
         <div class="detail-info">
           <h2>${esc(b.title)}</h2>
           <p class="detail-author">${esc(b.author)} 著</p>

@@ -34,3 +34,8 @@ main{padding-bottom:105px}#desk nav{position:fixed;bottom:0;left:0;right:0;z-ind
 .filter-row input { width:18px; height:18px; accent-color:#0068cc; }
 #reset { padding:6px; background:transparent; color:#0068cc; }
 #resultCount { display:block; color:#576472; margin-bottom:8px; }
+
+.heroTile.rank { grid-template-columns:56px 1fr; gap:2px 14px; padding:12px; margin-bottom:8px; background:white; }
+.heroTile.rank .jacket { width:56px; height:78px; }
+.heroTile.rank strong { font-size:16px; }
+.heroTile.rank span { font-size:13px; color:#116953; }

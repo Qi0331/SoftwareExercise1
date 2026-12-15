@@ -1092,3 +1092,12 @@ body.nav-open .nav-toggle i:nth-child(3) { transform: translateY(-5.6px) rotate(
     scroll-behavior: auto !important;
   }
 }
+
+.book-cover .catalog-cover { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; background:#f4f3ed; z-index:3; }
+#reader-hot { margin-block:36px; }
+#reader-ranking { margin-top:20px; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(350px,100%),1fr)); gap:14px; }
+#reader-ranking a { display:flex; gap:16px; align-items:center; padding:14px; background:white; border:1px solid var(--line); border-radius:10px; }
+#reader-ranking a:hover { border-color:var(--red); }
+#reader-ranking .book-cover { width:58px; height:80px; flex:none; }
+#reader-ranking b { color:var(--red); }
+#reader-ranking small { color:#21694d; }

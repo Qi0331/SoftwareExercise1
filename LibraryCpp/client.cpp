@@ -231,7 +231,18 @@ class Library : public QMainWindow {
     QScrollArea *home=nullptr;
 
     QPixmap jacket(const QJsonArray &row) {
+        static const Object sources=[] {
+            QFile file(":/jackets/sources.json");
+            if(!file.open(QIODevice::ReadOnly)) return Object{};
+            return QJsonDocument::fromJson(file.readAll()).object();
+        }();
+        const QString code=row[1].toString();
         QString title=row[2].toString(), author=row[3].toString();
+        QPixmap image;
+        if(image.loadFromData(QByteArray::fromBase64(media(row[0].toInt())["image"].toString().toLatin1())))
+            return image;
+        if(sources.contains(code) && sources[code].toObject()["title"].toString()==title
+           && image.load(":/jackets/"+code+".jpg")) return image;
         QString category=row.size()>6?row[6].toString():QString();
         QColor base;
         if(category=="计算机") base=QColor("#2b4767");
@@ -273,9 +284,7 @@ class Library : public QMainWindow {
 
     void displayCover(const QJsonArray &row,QLabel *target=nullptr) {
         if(!target)target=cover;
-        QPixmap pix;
-        pix.loadFromData(QByteArray::fromBase64(media(row[0].toInt())["image"].toString().toLatin1()));
-        if(pix.isNull())pix=jacket(row);
+        auto pix=jacket(row);
         target->setPixmap(pix.scaled(target->size(),Qt::KeepAspectRatio,Qt::SmoothTransformation));
     }
 
@@ -519,6 +528,33 @@ class Library : public QMainWindow {
             connect(go,&QPushButton::clicked,this,[openBook,row]{openBook(row[1].toString());});
             stack->addWidget(feature);
         }else stack->addWidget(new QLabel("暂无新的可借推荐，可在馆藏检索中查看全部图书。"));
+        heading("热门借阅 · 全馆累计");
+        auto hot=snapshot["hotBooks"].toArray();
+        if(hot.isEmpty()) stack->addWidget(new QLabel("暂无借阅记录"));
+        auto chart=new QGridLayout;
+        chart->setHorizontalSpacing(16);
+        chart->setVerticalSpacing(8);
+        stack->addLayout(chart);
+        for(int i=0;i<hot.size();++i) {
+            const auto entry=hot[i].toArray();
+            const auto book=byId.value(entry[0].toInt());
+            if(book.isEmpty()) continue;
+            auto button=new QToolButton;
+            button->setObjectName("rankBook");
+            button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+            button->setIcon(QIcon(jacket(book)));
+            button->setIconSize(QSize(50,68));
+            button->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
+            const auto title=book[2].toString();
+            const auto stock=book[5].toInt();
+            QString availability=stock?QString("可借 %1 册").arg(stock):"已借完 · 查看预约";
+            button->setText(QString("  %1   %2\n  %3 次借阅   ·   %4").arg(i+1)
+                .arg(button->fontMetrics().elidedText(title,Qt::ElideRight,245).replace("&","&&"))
+                .arg(entry[1].toInt()).arg(availability));
+            button->setToolTip(title+" · "+book[3].toString());
+            connect(button,&QToolButton::clicked,this,[openBook,book]{openBook(book[1].toString());});
+            chart->addWidget(button,i/2,i%2);
+        }
         QList<QJsonArray> classics;
         for(auto book:books)if(book.toArray()[9].toInt() && media(book.toArray()[0].toInt())["classic"].toBool())classics.append(book.toArray());
         auto shelf=[&](QString title,const QList<QJsonArray> &items){
@@ -1091,6 +1127,8 @@ int main(int argc,char **argv) {
         QFrame#feature {background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #103e36,stop:1 #236f5e);border-radius:12px;}
         QFrame#feature QLabel {background:transparent;color:#ffffff;}
 
+        QToolButton#rankBook {background:white;border:1px solid #d9e5df;border-radius:10px;padding:9px;color:#163f35;}
+        QToolButton#rankBook:hover {background:#eaf5ef;border-color:#116953;}
         QToolButton#shelfTile {background:white;border:1px solid #d9e5df;border-radius:10px;padding:10px;color:#333333;}
         QToolButton#shelfTile:hover {border:1px solid #116953;background:#eaf5ef;}
         QPushButton#bookLink {background:transparent;color:#116953;padding:3px;}
