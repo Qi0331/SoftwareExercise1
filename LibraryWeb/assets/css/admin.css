@@ -473,3 +473,10 @@ button { cursor: pointer; border: 0; background: none; }
 .lend-dialog form div { display: flex; justify-content: flex-end; gap: 10px; }
 .lend-dialog button { padding: 9px 18px; background: #edf3f1; border: none; border-radius: 6px; cursor: pointer; }
 .lend-dialog [type=submit] { background: #146559; color: white; }
+
+#analytics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr)); gap:16px; margin-bottom:20px; }
+#analytics .panel { margin:0; min-width:0; }
+.loan-bars { max-height:238px; overflow:auto; padding:10px 16px; }
+.loan-bar { display:grid; grid-template-columns:minmax(70px,1fr) 1.4fr auto; gap:10px; align-items:center; min-height:33px; font-size:13px; }
+.loan-bar span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.loan-bar progress { width:100%; height:12px; accent-color:#166952; }

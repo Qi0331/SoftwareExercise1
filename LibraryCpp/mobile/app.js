@@ -55,10 +55,11 @@ async function run(task){
 async function refresh(){const next=await api('view');if(JSON.stringify(next)!==JSON.stringify(snapshot)){snapshot=next;render();}}
 function homePage(){
   const list=$('list');
-  const books=[...(snapshot.books||[])].sort((a,b)=>Number(b[5]>0)-Number(a[5]>0)||b[0]-a[0]);
-  list.append(node('h2','本馆推荐'));
+  const byId=new Map(snapshot.books.map(row=>[row[0],row]));
+  const books=(snapshot.recommendations||[]).map(id=>byId.get(id)).filter(Boolean);
+  list.append(node('h2',snapshot.recommendationTitle||'本馆推荐'));
   if(books.length)list.append(bookTile(books.shift(),true));
-  else list.append(node('p','暂无馆藏'));
+  else list.append(node('p','暂无新的可借推荐，请到馆藏页查看全部图书。'));
   function shelf(title,rows){
     if(!rows.length)return;
     list.append(node('h2',title));
@@ -66,7 +67,7 @@ function homePage(){
     rows.forEach(r=>strip.append(bookTile(r)));list.append(strip);
   }
   shelf('经典选读',(snapshot.books||[]).filter(r=>snapshot.media?.[r[0]]?.classic));
-  shelf('更多馆藏',books.slice(0,8));
+  shelf('你可能也喜欢',books);
 }
 const categoryOf = row => row[6]?.trim() || '未分类';
 

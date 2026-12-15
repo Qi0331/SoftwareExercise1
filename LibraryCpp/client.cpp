@@ -483,19 +483,18 @@ class Library : public QMainWindow {
         stack->setSpacing(14);
         outer->addWidget(body);
         auto heading=[&](QString text){
-            auto label=new QLabel(text);label->setObjectName("heading");stack->addWidget(label);
+            auto label=new QLabel(text);label->setTextFormat(Qt::PlainText);label->setObjectName("heading");stack->addWidget(label);
         };
         auto drawBook=[this](QWidget *parent,const QJsonArray &row,int width){
             auto art=new QLabel(parent);art->setFixedSize(width,width*4/3);
             displayCover(row,art);return art;
         };
         auto books=snapshot["books"].toArray();
+        QHash<int,QJsonArray> byId;
+        for(auto book:books) byId.insert(book.toArray()[0].toInt(),book.toArray());
         QList<QJsonArray> ranked;
-        for(auto book:books) if(book.toArray()[9].toInt()) ranked.append(book.toArray());
-        std::stable_sort(ranked.begin(),ranked.end(),[](const auto &a,const auto &b){
-            if((a[5].toInt()>0)!=(b[5].toInt()>0))return a[5].toInt()>0;
-            return a[0].toInt()>b[0].toInt();
-        });
+        for(auto id:snapshot["recommendations"].toArray())
+            if(byId.contains(id.toInt())) ranked.append(byId.value(id.toInt()));
         auto openBook=[this](QString isbn){
             resetFilters(isbn);tabs->setCurrentIndex(1);
             if(!bookList) return;
@@ -504,7 +503,7 @@ class Library : public QMainWindow {
                 if(row.size()>1 && row[1].toString()==isbn) { bookList->setCurrentRow(i); break; }
             }
         };
-        heading("本馆推荐");
+        heading(snapshot["recommendationTitle"].toString("本馆推荐"));
         if(!ranked.isEmpty()){
             auto row=ranked.takeFirst();
             auto feature=new QFrame;feature->setObjectName("feature");
@@ -519,7 +518,7 @@ class Library : public QMainWindow {
             auto go=new QPushButton("查看馆藏");meta->addWidget(go,0,Qt::AlignLeft);
             connect(go,&QPushButton::clicked,this,[openBook,row]{openBook(row[1].toString());});
             stack->addWidget(feature);
-        }else stack->addWidget(new QLabel("暂无馆藏，管理员登记书目后将在这里展示。"));
+        }else stack->addWidget(new QLabel("暂无新的可借推荐，可在馆藏检索中查看全部图书。"));
         QList<QJsonArray> classics;
         for(auto book:books)if(book.toArray()[9].toInt() && media(book.toArray()[0].toInt())["classic"].toBool())classics.append(book.toArray());
         auto shelf=[&](QString title,const QList<QJsonArray> &items){
@@ -538,7 +537,7 @@ class Library : public QMainWindow {
             }
         };
         shelf("经典选读",classics);
-        shelf("更多馆藏",ranked.mid(0,8));
+        shelf("你可能也喜欢",ranked);
         stack->addStretch();
     }
 

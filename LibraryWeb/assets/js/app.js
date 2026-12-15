@@ -71,6 +71,7 @@
   const dayOnly = (v) => (v ? String(v).slice(0, 10) : null);
 
   function applyServerView(view) {
+    SERVER.view = view;
     const r = (view.rules || []).map(Number);
     if (r.length === 5 && r[0]) {
       RULES.maxBooks = r[0]; RULES.days = r[1];
@@ -330,7 +331,11 @@
   function renderHome() {
     const list = $("#home-books");
     if (!list) return;
-    const picks = [1, 2, 4, 9, 5, 11];
+    const picks = SERVER.online ? SERVER.view.recommendations || [] : BOOKS.slice(0,6).map(b => b.id);
+    if (SERVER.online) {
+      $(".rec-intro .section-title").textContent = SERVER.view.recommendationTitle || "本馆推荐";
+      $(".rec-intro .section-sub").textContent = picks.length ? "优先展示你还没借过的在架图书。" : "暂无新的可借推荐，请前往馆藏检索。";
+    }
     list.innerHTML = picks.map((id) => {
       const b = bookById(id);
       const avail = availableCount(id);
@@ -783,6 +788,7 @@
             </div>
           </div>
           <div class="kpis" id="admin-kpis"></div>
+          <div id="analytics"></div>
           <section class="panel" id="books">
             <header><h2>图书管理</h2><span class="hint">书目与馆藏册 · 可办理借出或注销</span></header>
             <table class="table">
@@ -851,7 +857,27 @@
     renderAdminData();
   }
 
+  function chart(title, rows, share = false) {
+    const total = rows.reduce((n, row) => n + row[1], 0);
+    const scale = share ? total : Math.max(1, ...rows.map(row => row[1]));
+    const bars = rows.map(([label, count]) => {
+      const percent = (100 * count / scale).toFixed(1);
+      return `<div class="loan-bar">
+        <span title="${esc(label)}">${esc(label)}</span>
+        <progress max="${scale}" value="${count}"></progress>
+        <span>${count} 次${share ? " · " + percent + "%" : ""}</span>
+      </div>`;
+    }).join("");
+    return `<section class="panel"><header><h2>${title}</h2></header>
+      <div class="loan-bars">${bars || "暂无借阅记录"}</div></section>`;
+  }
+
   function renderAdminData() {
+    const view = SERVER.view;
+    const top = (view.stats || []).filter(row => row[2] > 0).slice(0, 5).map(row => [row[0], row[2]]);
+    $("#analytics").innerHTML = chart("近六个月借阅趋势", view.monthly || [])
+      + chart("累计借阅分类占比", view.categoryLoans || [], true)
+      + chart("累计借阅前五名", top);
     const totalBooks = BOOKS.length;
     const totalCopiesAll = BOOKS.reduce((s, b) => s + b.copies.length, 0);
     const onLoan = state.loans.filter((l) => !l.returned).length;

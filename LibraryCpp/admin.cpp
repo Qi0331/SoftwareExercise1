@@ -120,6 +120,61 @@ class Admin : public QMainWindow {
     QMap<QString,QLabel*> kpiValues;
     QMap<QString,QList<QPushButton*>> selections;
 
+    QGridLayout *months=new QGridLayout;
+    QGridLayout *categories=new QGridLayout;
+
+    QWidget *chartPanel(QString title,QGridLayout *grid) {
+        auto panel=new QFrame;
+        panel->setObjectName("kpi");
+        auto box=new QVBoxLayout(panel);
+        auto heading=new QLabel(title);
+        heading->setObjectName("heading");
+        box->addWidget(heading);
+        auto scroll=new QScrollArea;
+        scroll->setWidgetResizable(true);
+        scroll->setMinimumHeight(190);
+        auto content=new QWidget;
+        content->setLayout(grid);
+        grid->setColumnStretch(1,1);
+        grid->setAlignment(Qt::AlignTop);
+        grid->setVerticalSpacing(9);
+        scroll->setWidget(content);
+        box->addWidget(scroll);
+        return panel;
+    }
+
+    void drawBars(QGridLayout *grid,const QJsonArray &rows,bool share) {
+        while(auto item=grid->takeAt(0)) {
+            delete item->widget();
+            delete item;
+        }
+        int total=0,maximum=0;
+        for(auto value:rows) {
+            int count=value.toArray()[1].toInt();
+            total+=count;
+            maximum=qMax(maximum,count);
+        }
+        if(rows.isEmpty()) grid->addWidget(new QLabel("暂无借阅记录"),0,0);
+        for(int i=0;i<rows.size();++i) {
+            auto row=rows[i].toArray();
+            auto name=new QLabel;
+            name->setTextFormat(Qt::PlainText);
+            name->setText(name->fontMetrics().elidedText(row[0].toString(),Qt::ElideRight,105));
+            name->setToolTip(row[0].toString());
+            int count=row[1].toInt();
+            auto bar=new QProgressBar;
+            bar->setRange(0,qMax(1,share?total:maximum));
+            bar->setValue(count);
+            bar->setTextVisible(false);
+            bar->setFixedHeight(10);
+            QString text=QString("%1 次").arg(count);
+            if(share && total) text+=QString("  ·  %1%").arg(100.0*count/total,0,'f',1);
+            grid->addWidget(name,i,0);
+            grid->addWidget(bar,i,1);
+            grid->addWidget(new QLabel(text),i,2,Qt::AlignRight);
+        }
+    }
+
     QGridLayout *popular=new QGridLayout;
 
     void showPopularBooks(const QJsonArray &stats) {
@@ -198,6 +253,8 @@ class Admin : public QMainWindow {
         };
 
         for(const auto &buttons:selections) for(auto button:buttons) button->setEnabled(false);
+        drawBars(months,snapshot["monthly"].toArray(),false);
+        drawBars(categories,snapshot["categoryLoans"].toArray(),true);
         showPopularBooks(snapshot["stats"].toArray());
         fill(tables.value("stats"),snapshot["stats"].toArray(),{0,1,2},{});
         if(tables.contains("books")) {
@@ -323,6 +380,12 @@ class Admin : public QMainWindow {
         }
         layout->addLayout(head);
 
+        if(key=="stats") {
+            auto charts=new QHBoxLayout;
+            charts->addWidget(chartPanel("近六个月借阅趋势",months),1);
+            charts->addWidget(chartPanel("累计借阅分类占比",categories),1);
+            layout->addLayout(charts);
+        }
         auto table=makeTable(key,columns,hidden);
         layout->addWidget(table,1);
         connect(table,&QTableWidget::itemSelectionChanged,this,[this,key,table]{
@@ -465,9 +528,9 @@ public:
         stack->addWidget(tablePage("types","读者类别",typeCols,{"0"},
             {{"sel:types","修改类别"}}));
 
-        stack->addWidget(tablePage("stats","热门借阅排行 · 全部时间",
+        stack->addWidget(tablePage("stats","借阅分析与累计排行",
             {"书名","ISBN","累计借阅次数"},{},{}));
-        QStringList pages{"概览","图书管理","借还管理","读者管理","读者类别","热门借阅排行"};
+        QStringList pages{"概览","图书管理","借还管理","读者管理","读者类别","借阅分析与排行"};
         for(const auto &p:pages) nav->addItem(p);
         connect(nav,&QListWidget::currentRowChanged,stack,&QStackedWidget::setCurrentIndex);
         nav->setCurrentRow(0);

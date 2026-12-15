@@ -1,3 +1,4 @@
+#include "insights.h"
 #include <QtCore>
 #include <QtNetwork>
 #include <QtSql>
@@ -42,6 +43,7 @@ void initialize() {
     auto demoBook=first("SELECT id FROM books WHERE isbn='DEMO-001' AND active=1");
     if(demoBook.isValid() && !first("SELECT id FROM copies WHERE book=? LIMIT 1",{demoBook}).isValid())
         query("INSERT INTO copies(book) VALUES(?),(?)",{demoBook,demoBook});
+    expandCatalog();
     if(!db.commit()) throw Failure{db.lastError().text()};
     QTextStream(stdout) << accounts.join('\n') << Qt::endl;
 }
@@ -84,6 +86,9 @@ Object execute(const Object &p) {
             out["users"]=rows("SELECT u.id,u.name,u.role,u.type_id,u.active,(SELECT rt.name FROM reader_types rt WHERE rt.id=u.type_id) FROM users u ORDER BY u.id");
             out["types"]=rows("SELECT id,name,max_books,loan_days,renew_count,renew_days,fine_per_day FROM reader_types ORDER BY id");
             out["stats"]=rows("SELECT b.title,b.isbn,COUNT(l.id) FROM books b LEFT JOIN copies c ON c.book=b.id LEFT JOIN loans l ON l.copy=c.id GROUP BY b.id ORDER BY COUNT(l.id) DESC,b.id");
+            addAnalytics(out);
+        } else {
+            addRecommendations(out);
         }
         return out;
     }
