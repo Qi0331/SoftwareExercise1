@@ -1,3 +1,5 @@
+#include "theme.h"
+#include "ports.h"
 #include <QtWidgets>
 #include <QtNetwork>
 
@@ -6,10 +8,7 @@ struct Failure {QString message;};
 
 Object request(Object data) {
     QTcpSocket socket;
-    // 默认连接 8765；设置环境变量 LIBRARY_PORT 可指向其他实例（便于联调）
-    bool portOk=false;
-    int port=qEnvironmentVariableIntValue("LIBRARY_PORT",&portOk);
-    socket.connectToHost(QHostAddress::LocalHost,(portOk && port>0 && port<65536)?quint16(port):8765);
+    socket.connectToHost(QHostAddress::LocalHost,libraryPort());
     if(!socket.waitForConnected(3000)) throw Failure{"连接失败，请先启动 LibraryServer。"};
     socket.write(QJsonDocument(data).toJson(QJsonDocument::Compact)+"\n");
     socket.flush();
@@ -60,6 +59,8 @@ bool form(QWidget *parent,QString title,QList<Field> fields,Object &out) {
         layout.addRow(f.label,input);
     }
     QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+    buttons.button(QDialogButtonBox::Ok)->setText(out["op"]=="login"?"登录":"确定");
+    buttons.button(QDialogButtonBox::Cancel)->setText("取消");
     layout.addRow(&buttons);
     QObject::connect(&buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
     QObject::connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
@@ -107,7 +108,8 @@ class LogoMark : public QWidget {
     QColor ink,dot;
 public:
     explicit LogoMark(const QColor &color=QColor("#ffffff"),QWidget *parent=nullptr)
-        :QWidget(parent),ink(color),dot("#C8452F") {
+        :QWidget(parent),ink(color),dot("#ecc477") {
+        setStyleSheet("background:transparent;");
         setFixedSize(38,38);
     }
 protected:
@@ -117,40 +119,6 @@ protected:
     }
 };
 
-/* 首页横幅：五条竖向色块模拟网页端的拼贴 banner */
-class Banner : public QWidget {
-public:
-    explicit Banner(QWidget *parent=nullptr):QWidget(parent) {
-        setFixedHeight(260);
-        setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
-    }
-protected:
-    void paintEvent(QPaintEvent*) override {
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        const QColor tones[5]={QColor("#b72d22"),QColor("#2f5372"),QColor("#c7a779"),QColor("#e6dfd2"),QColor("#1b262f")};
-        int seg=width()/5;
-        for(int i=0;i<5;++i) {
-            int x=i*seg, w=(i==4)?width()-4*seg:seg;
-            p.fillRect(QRect(x,0,w,height()),tones[i]);
-        }
-        // 压暗一层，保证白色品牌字与浅色色块之间仍有足够对比
-        p.fillRect(rect(),QColor(12,18,24,112));
-        drawBookLogo(p,QRectF(width()/2.0-32,44,64,64),QColor(255,255,255,240),QColor("#C8452F"));
-        QFont title("SimSun",28,QFont::Bold);
-        title.setLetterSpacing(QFont::AbsoluteSpacing,10);
-        p.setFont(title);
-        p.setPen(QColor(255,255,255,238));
-        p.drawText(QRect(0,122,width(),56),Qt::AlignCenter,"中大图书馆");
-        QFont sub("Times New Roman",10);
-        sub.setLetterSpacing(QFont::AbsoluteSpacing,7);
-        p.setFont(sub);
-        p.setPen(QColor(255,255,255,195));
-        p.drawText(QRect(0,180,width(),24),Qt::AlignCenter,"SYSU LIBRARY");
-    }
-};
-
-/* 检索结果卡片：封面 + 书名 + 元信息 + 状态标签 */
 class BookCard : public QFrame {
 public:
     BookCard(const QJsonArray &row,const QPixmap &cover,QWidget *parent=nullptr):QFrame(parent) {
@@ -442,7 +410,7 @@ class Library : public QMainWindow {
                     auto state=table->item(index,4);
                     bool live=row[4].toInt()==1;
                     state->setText(live?"正常":"已注销");
-                    state->setForeground(live?QColor("#2f7654"):QColor("#b72d22"));
+                    state->setForeground(live?QColor("#2f7654"):QColor("#116953"));
                 }
                 if(it.key()=="loans") {
                     if(table->item(index,8)->text()=="已逾期") {
@@ -471,11 +439,10 @@ class Library : public QMainWindow {
         auto outer=new QVBoxLayout(sheet);
         outer->setContentsMargins(0,0,0,0);
         outer->setSpacing(0);
-        outer->addWidget(new Banner(sheet));
 
         auto body=new QWidget;
         auto stack=new QVBoxLayout(body);
-        stack->setContentsMargins(14,16,14,12);
+        stack->setContentsMargins(0,0,12,12);
         stack->setSpacing(14);
         outer->addWidget(body);
         auto heading=[&](QString text){
@@ -487,9 +454,9 @@ class Library : public QMainWindow {
         };
         auto books=snapshot["books"].toArray();
         QList<QJsonArray> ranked;
-        for(auto book:books) ranked.append(book.toArray());
+        for(auto book:books) if(book.toArray()[9].toInt()) ranked.append(book.toArray());
         std::stable_sort(ranked.begin(),ranked.end(),[](const auto &a,const auto &b){
-            if((a[8].toInt()>0)!=(b[8].toInt()>0))return a[8].toInt()>0;
+            if((a[5].toInt()>0)!=(b[5].toInt()>0))return a[5].toInt()>0;
             return a[0].toInt()>b[0].toInt();
         });
         auto openBook=[this](QString isbn){
@@ -517,7 +484,7 @@ class Library : public QMainWindow {
             stack->addWidget(feature);
         }else stack->addWidget(new QLabel("暂无馆藏，管理员登记书目后将在这里展示。"));
         QList<QJsonArray> classics;
-        for(auto book:books)if(media(book.toArray()[0].toInt())["classic"].toBool())classics.append(book.toArray());
+        for(auto book:books)if(book.toArray()[9].toInt() && media(book.toArray()[0].toInt())["classic"].toBool())classics.append(book.toArray());
         auto shelf=[&](QString title,const QList<QJsonArray> &items){
             if(items.isEmpty())return;
             heading(title);
@@ -526,7 +493,7 @@ class Library : public QMainWindow {
                 const auto row=items[i];
                 auto tile=new QToolButton(sheet);tile->setObjectName("shelfTile");
                 tile->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-                tile->setText(row[2].toString());tile->setToolTip(row[2].toString()+" · "+row[3].toString());
+                tile->setText(tile->fontMetrics().elidedText(row[2].toString(),Qt::ElideRight,150));tile->setToolTip(row[2].toString()+" · "+row[3].toString());
                 QLabel art;art.setFixedSize(105,145);displayCover(row,&art);
                 tile->setIcon(QIcon(art.pixmap()));tile->setIconSize(art.size());
                 grid->addWidget(tile,i/4,i%4);
@@ -785,23 +752,10 @@ class Library : public QMainWindow {
         rbox->addWidget(current,1);
 
         rbox->addWidget(sectionLabel("我的预约"));
-        auto holds=makeMiniTable({"书名","状态","保留至"});
+        auto holds=makeMiniTable({"书名","状态","保留至","操作"});
         tables["myHolds"]=holds;
-        holds->setContextMenuPolicy(Qt::CustomContextMenu);
-        connect(holds,&QTableWidget::customContextMenuRequested,this,[this,holds](const QPoint &pos){
-            auto item=holds->itemAt(pos);
-            if(!item) return;
-            auto cell=holds->item(item->row(),0);
-            if(!cell) return;
-            int id=cell->data(Qt::UserRole).toInt();
-            if(id<=0) return;
-            if(QMessageBox::question(this,"取消预约","确定取消这条预约吗？",QMessageBox::Yes|QMessageBox::No)!=QMessageBox::Yes) return;
-            try {
-                request({{"op","cancel"},{"token",token},{"id",id}});
-                refresh();
-                statusBar()->showMessage("已取消预约");
-            } catch(const Failure &e){ QMessageBox::warning(this,"操作提示",e.message); }
-        });
+        holds->horizontalHeader()->setSectionResizeMode(3,QHeaderView::Fixed);
+        holds->setColumnWidth(3,160);
         rbox->addWidget(holds,1);
 
         rbox->addWidget(sectionLabel("借阅历史"));
@@ -912,8 +866,24 @@ class Library : public QMainWindow {
         auto holdTable=tables.value("myHolds");
         if(holdTable) {
             for(int i=0;i<holdTable->rowCount() && i<holdRows.size();++i) {
-                if(auto cell=holdTable->item(i,0))
-                    cell->setData(Qt::UserRole,holdRows[i][0].toInt());
+                auto hold=holdRows[i];
+                auto actions=new QWidget;
+                auto box=new QHBoxLayout(actions);
+                box->setContentsMargins(2,2,2,2);
+                if(!hold[3].isNull()) {
+                    auto collect=new QPushButton("领取");
+                    collect->setObjectName("miniBtn");
+                    connect(collect,&QPushButton::clicked,this,[this,hold]{doLoanAction("borrow",hold[5].toInt());});
+                    box->addWidget(collect);
+                }
+                auto cancel=new QPushButton("取消");
+                cancel->setObjectName("miniBtnGhost");
+                connect(cancel,&QPushButton::clicked,this,[this,hold]{
+                    if(QMessageBox::question(this,"取消预约","确定取消这条预约吗？")==QMessageBox::Yes)
+                        doLoanAction("cancel",hold[0].toInt());
+                });
+                box->addWidget(cancel);
+                holdTable->setCellWidget(i,3,actions);
             }
         }
     }
@@ -922,7 +892,9 @@ class Library : public QMainWindow {
         try {
             request({{"op",op},{"token",token},{"id",id}});
             refresh();
-            statusBar()->showMessage(op=="renew"?"已续借，应还日期已顺延":"已归还",8000);
+            const QMap<QString,QString> messages={{"borrow","已领取"},{"cancel","已取消预约"},
+                {"renew","已续借，应还日期已顺延"},{"return","已归还"}};
+            statusBar()->showMessage(messages.value(op),8000);
         } catch(const Failure &e){ QMessageBox::warning(this,"操作提示",e.message); }
     }
 
@@ -933,7 +905,7 @@ public:
         auto screen=QGuiApplication::primaryScreen();
         auto area=screen?screen->availableGeometry():QRect(0,0,1440,900);
         resize(qMin(1440,int(area.width()*0.9)),qMin(940,int(area.height()*0.9)));
-        setMinimumSize(1120,700);
+        setMinimumSize(qMin(1040,area.width()),qMin(640,area.height()));
         auto central=new QWidget;
         setCentralWidget(central);
         auto layout=new QVBoxLayout(central);
@@ -996,54 +968,32 @@ public:
 int main(int argc,char **argv) {
     QApplication app(argc,argv);
     app.setStyle("Fusion");
-    app.setStyleSheet(R"(
-        QWidget {font:10pt 'Microsoft YaHei UI';color:#3d3d3d;background:#faf8f4;}
-        QLabel {background:transparent;}
+    app.setStyleSheet(libraryTheme + R"(
 
-        QFrame#appbar {background:#343a40;border:0;}
-        QLabel#masthead {font:bold 21pt 'SimSun','宋体';color:#ffffff;background:transparent;letter-spacing:3px;}
-        QLabel#appbarSub {color:#a9b0b6;background:transparent;font-size:9pt;letter-spacing:2px;}
-        QPushButton#ghost {background:transparent;color:#ffffff;border:1px solid rgba(255,255,255,.45);border-radius:16px;padding:7px 18px;}
-        QPushButton#ghost:hover {background:rgba(255,255,255,.12);border-color:#ffffff;}
-
-        QWidget#content {background:#faf8f4;}
-        QLabel#heading {font:bold 15pt 'SimSun','宋体';color:#333333;padding:4px 0;}
-        QLabel#caption {color:#8a8378;font-size:9pt;letter-spacing:1px;}
         QLabel#masthead2 {font:bold 18pt 'SimSun','宋体';color:#ffffff;}
 
-        QListWidget#navigation {background:#1b262f;border:0;padding:14px 0;color:#c3ccd3;outline:0;}
-        QListWidget#navigation::item {padding:14px 22px;border:0;border-left:3px solid transparent;color:#c3ccd3;}
-        QListWidget#navigation::item:hover {background:rgba(255,255,255,.05);color:#ffffff;}
-        QListWidget#navigation::item:selected {background:rgba(183,45,34,.20);color:#ffffff;border-left:3px solid #b72d22;}
-
-        QPushButton {background:#b72d22;color:white;border:0;border-radius:17px;padding:8px 20px;}
-        QPushButton:hover {background:#dc5947;}
+        QPushButton {background:#116953;color:white;border:0;border-radius:8px;padding:8px 20px;}
+        QPushButton:hover {background:#23866c;}
         QPushButton:disabled {background:#e2ddd3;color:#a9a49a;}
-        QPushButton#secondary {background:transparent;color:#b72d22;border:1px solid #e0d9cc;}
-        QPushButton#secondary:hover {background:#fdf6f5;border-color:#b72d22;}
+        QPushButton#secondary {background:transparent;color:#116953;border:1px solid #e0d9cc;}
+        QPushButton#secondary:hover {background:#eaf5ef;border-color:#116953;}
         QPushButton#secondary:disabled {background:transparent;color:#c3bcb0;border-color:#ece7de;}
 
         QLineEdit {background:white;border:1px solid #e0d9cc;border-radius:8px;padding:9px 12px;color:#333333;}
-        QLineEdit:focus {border:1px solid #b72d22;}
+        QLineEdit:focus {border:1px solid #116953;}
         QComboBox {background:white;border:1px solid #e0d9cc;border-radius:8px;padding:6px 12px;color:#333333;}
         QComboBox QAbstractItemView {background:white;border:1px solid #e0d9cc;selection-background-color:#f6e7e4;selection-color:#333333;}
 
-        QTabWidget::pane {border:0;background:#faf8f4;}
+        QTabWidget::pane {border:0;background:#f4f7f5;}
         QTabBar::tab {background:#efe9df;border-radius:6px;margin:2px;padding:9px 16px;color:#6b6259;}
-        QTabBar::tab:selected {background:#b72d22;color:#ffffff;}
-
-        QTableWidget {background:white;alternate-background-color:#fdfcfa;border:1px solid #e6e1d8;
-                      selection-background-color:#f3ddda;selection-color:#333333;}
-        QTableWidget::item {padding:7px 6px;border-bottom:1px solid #f0ece4;}
-        QTableWidget::item:hover {background:#fbf5f3;}
-        QHeaderView::section {background:#f3efe7;color:#5a5a5a;border:0;border-bottom:1px solid #e6e1d8;padding:9px;font-weight:bold;}
+        QTabBar::tab:selected {background:#116953;color:#ffffff;}
 
         QListWidget#bookList {background:transparent;border:0;outline:0;}
         QListWidget#bookList::item {background:transparent;border:0;}
         QListWidget#bookList::item:selected {background:transparent;color:#333333;}
         QFrame#bookCard {background:#ffffff;border:1px solid #ece7de;border-radius:12px;}
         QFrame#bookCard:hover {border-color:#d8cfc0;background:#fffdfa;}
-        QFrame#bookCard[selected="true"] {border-color:#dcb7b0;background:#fdf6f5;}
+        QFrame#bookCard[selected="true"] {border-color:#dcb7b0;background:#eaf5ef;}
         QFrame#bookCard QLabel {background:transparent;}
         QLabel#cardCover {background:#f3efe7;border-radius:3px;}
         QLabel#cardTitle {font:bold 13pt 'SimSun','宋体';color:#333333;}
@@ -1051,7 +1001,7 @@ int main(int argc,char **argv) {
         QLabel#cardTag {background:#f3efe7;color:#6b6259;border-radius:9px;padding:2px 9px;font-size:8.5pt;}
         QLabel#cardTagGreen {background:#e9f2ec;color:#2f7654;border-radius:9px;padding:2px 9px;font-size:8.5pt;}
         QLabel#cardTagGray {background:#f0ece4;color:#8a8378;border-radius:9px;padding:2px 9px;font-size:8.5pt;}
-        QLabel#cardTagRed {background:#f8e9e7;color:#b72d22;border-radius:9px;padding:2px 9px;font-size:8.5pt;}
+        QLabel#cardTagRed {background:#f8e9e7;color:#116953;border-radius:9px;padding:2px 9px;font-size:8.5pt;}
 
         QListWidget#bookList QScrollBar:vertical,
         QScrollArea QScrollBar:vertical {background:transparent;width:10px;margin:2px;}
@@ -1068,37 +1018,38 @@ int main(int argc,char **argv) {
         QScrollArea QScrollBar::add-page:vertical,
         QScrollArea QScrollBar::sub-page:vertical {background:none;}
 
-        QFrame#record {background:white;border:1px solid #e6e1d8;border-radius:10px;}
+        QFrame#record {background:white;border:1px solid #d9e5df;border-radius:10px;}
         QFrame#record QLabel {background:transparent;}
 
-        QFrame#readerCard {background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #232f39,stop:1 #1b262f);border-radius:16px;}
+        QFrame#readerCard {background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #232f39,stop:1 #103e36);border-radius:16px;}
         QFrame#readerCard QLabel {background:transparent;color:#ffffff;}
-        QFrame#readerCard QLabel#readerAvatar {background:#b72d22;border-radius:27px;color:#ffffff;font:bold 17pt 'SimSun','宋体';}
+        QFrame#readerCard QLabel#readerAvatar {background:#116953;border-radius:27px;color:#ffffff;font:bold 17pt 'SimSun','宋体';}
         QFrame#readerCard QLabel#readerName {font:bold 15pt 'SimSun','宋体';color:#ffffff;letter-spacing:2px;}
-        QFrame#readerCard QLabel#readerMeta {color:#a9b0b6;font-size:9pt;line-height:1.6;}
+        QFrame#readerCard QLabel#readerMeta {color:#c6ddd4;font-size:9pt;line-height:1.6;}
         QFrame#readerCard QLabel#readerLabel {color:#8d96a0;font-size:9pt;letter-spacing:1px;}
         QFrame#readerCard QLabel#readerQuota {font:bold 21pt 'SimSun','宋体';color:#c7a779;}
         QFrame#cardDivider {background:rgba(255,255,255,.14);border:0;}
         QLabel#sectionTitle {font:bold 12pt 'SimSun','宋体';color:#333333;padding:2px 0;}
         QWidget#actionCell {background:transparent;}
-        QPushButton#miniBtn {background:#b72d22;color:#ffffff;border:0;border-radius:12px;padding:2px 14px;font-size:9pt;}
-        QPushButton#miniBtn:hover {background:#dc5947;}
-        QPushButton#miniBtnGhost {background:transparent;color:#b72d22;border:1px solid #e0d9cc;border-radius:12px;padding:2px 14px;font-size:9pt;}
-        QPushButton#miniBtnGhost:hover {border-color:#b72d22;background:#fdf6f5;}
-        QFrame#feature {background:#1b262f;border-radius:12px;}
+        QPushButton#miniBtn {background:#116953;color:#ffffff;border:0;border-radius:12px;padding:2px 14px;font-size:9pt;}
+        QPushButton#miniBtn:hover {background:#23866c;}
+        QPushButton#miniBtnGhost {background:transparent;color:#116953;border:1px solid #e0d9cc;border-radius:12px;padding:2px 14px;font-size:9pt;}
+        QPushButton#miniBtnGhost:hover {border-color:#116953;background:#eaf5ef;}
+        QFrame#feature QPushButton {background:#f6e2b4;color:#163f35;}
+        QFrame#feature QPushButton:hover {background:#ffecc5;}
+        QFrame#feature {background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #103e36,stop:1 #236f5e);border-radius:12px;}
         QFrame#feature QLabel {background:transparent;color:#ffffff;}
 
-        QToolButton#shelfTile {background:white;border:1px solid #e6e1d8;border-radius:10px;padding:10px;color:#333333;}
-        QToolButton#shelfTile:hover {border:1px solid #b72d22;background:#fdf6f5;}
-        QPushButton#bookLink {background:transparent;color:#b72d22;padding:3px;}
+        QToolButton#shelfTile {background:white;border:1px solid #d9e5df;border-radius:10px;padding:10px;color:#333333;}
+        QToolButton#shelfTile:hover {border:1px solid #116953;background:#eaf5ef;}
+        QPushButton#bookLink {background:transparent;color:#116953;padding:3px;}
         QPushButton#bookLink:hover {text-decoration:underline;}
 
-        QScrollArea {background:#faf8f4;border:0;}
-        QScrollArea > QWidget > QWidget {background:#faf8f4;}
-        QSplitter::handle {background:#faf8f4;width:12px;}
-        QStatusBar {background:#f3efe7;color:#8a8378;padding:3px 10px;}
-        QDialog {background:#faf8f4;}
-        QMessageBox {background:#faf8f4;}
+        QScrollArea {background:#f4f7f5;border:0;}
+        QScrollArea > QWidget > QWidget {background:#f4f7f5;}
+        QSplitter::handle {background:#f4f7f5;width:12px;}
+        QDialog {background:#f4f7f5;}
+        QMessageBox {background:#f4f7f5;}
     )");
     for(;;) {
         Object login{{"op","login"}};
@@ -1115,5 +1066,4 @@ int main(int argc,char **argv) {
         } catch(const Failure &e){QMessageBox::warning(nullptr,"登录提示",e.message);}
     }
 }
-
 

@@ -61,5 +61,4 @@ CREATE TABLE IF NOT EXISTS rules (
 ) ENGINE=InnoDB;
 INSERT IGNORE INTO rules VALUES(1,5,30,1,15,48);
 
-INSERT IGNORE INTO books(isbn,title,author,category,publisher,pub_year) VALUES
- ('DEMO-001','数据库系统导论','课程演示','计算机','高等教育出版社',2023);
+INSERT IGNORE INTO books(isbn,title,author) VALUES ('DEMO-001','数据库系统导论','课程演示');

@@ -40,6 +40,15 @@ while ($listener.IsListening) {
         $file = [IO.Path]::GetFullPath((Join-Path $root ($path.TrimStart('/'))))
         if ((Test-Path $file -PathType Leaf) -and $file.StartsWith(([IO.Path]::GetFullPath($root) + [IO.Path]::DirectorySeparatorChar), [StringComparison]::OrdinalIgnoreCase)) {
             $bytes = [IO.File]::ReadAllBytes($file)
+            if ($path -eq '/assets/js/api.js') {
+                $config = Get-ChildItem -LiteralPath $PSScriptRoot -Directory |
+                    ForEach-Object { Join-Path $_.FullName 'library-ports.json' } |
+                    Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+                if ($config) {
+                    $apiPort = [int](Get-Content -Raw -LiteralPath $config | ConvertFrom-Json).http
+                    $bytes = [Text.Encoding]::UTF8.GetBytes("window.libraryHttpPort=$apiPort;" + [Text.Encoding]::UTF8.GetString($bytes))
+                }
+            }
             $ext = [IO.Path]::GetExtension($file).ToLower()
             $ctx.Response.ContentType = if ($types.ContainsKey($ext)) { $types[$ext] } else { 'application/octet-stream' }
             # 本地演示：禁用缓存，改完 CSS/JS 刷新即可看到最新效果

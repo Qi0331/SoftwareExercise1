@@ -68,10 +68,6 @@
     }
     return r.id;
   };
-  const bookIdByTitle = (title) => {
-    const b = BOOKS.find((x) => x.title === title);
-    return b ? b.id : 0;
-  };
   const dayOnly = (v) => (v ? String(v).slice(0, 10) : null);
 
   function applyServerView(view) {
@@ -81,6 +77,7 @@
       RULES.renewCount = r[2]; RULES.renewDays = r[3]; RULES.holdHours = r[4];
     }
 
+    if (view.users) READERS.length = 0;
     (view.users || []).forEach((u) => {
       const id = Number(u[0]), name = u[1], role = u[2];
       const active = Number(u[4]) !== 0;
@@ -118,13 +115,13 @@
     BOOKS.splice(0, BOOKS.length, ...mapped);
 
     state.loans = (view.loans || []).map((l) => ({
-      id: Number(l[0]), reader: ensureReader(l[1]), book: bookIdByTitle(l[2]),
+      id: Number(l[0]), reader: ensureReader(l[1]), book: Number(l[10]),
       copy: Number(l[3]), borrowed: dayOnly(l[4]), due: dayOnly(l[5]),
       returned: dayOnly(l[6]), renewals: Number(l[7] || 0),
       fine: Number(l[9] || 0)
     }));
     state.holds = (view.holds || []).map((h) => ({
-      id: Number(h[0]), reader: ensureReader(h[1]), book: bookIdByTitle(h[2]),
+      id: Number(h[0]), reader: ensureReader(h[1]), book: Number(h[5]),
       copy: h[3] === null || h[3] === undefined ? null : Number(h[3]),
       expires: dayOnly(h[4]), created: "—"
     }));
@@ -136,7 +133,9 @@
     refresh();
   }
 
-  const copyStatus = (copyId) => {
+  const copyStatus = (copy) => {
+    if (SERVER.online) return copy.status;
+    const copyId = copy.id;
     const loan = state.loans.find((l) => l.copy === copyId && !l.returned);
     const hold = state.holds.find((h) => h.copy === copyId);
     if (loan) return "borrowed";
@@ -146,7 +145,7 @@
   const availableCount = (bookId) => {
     const book = bookById(bookId);
     if (!book) return 0;
-    return book.copies.filter((c) => copyStatus(c.id) === "available").length;
+    return book.copies.filter((c) => copyStatus(c) === "available").length;
   };
   const totalCopies = (bookId) => (bookById(bookId) || { copies: [] }).copies.length;
   const activeLoans = (readerId) => state.loans.filter((l) => l.reader === readerId && !l.returned);
@@ -239,7 +238,8 @@
     if (SERVER.online) {
       const avail = availableCount(bookId);
       try {
-        if (avail > 0) { await LibraryApi.borrow(bookId); toast("借阅成功", "success"); }
+        const reserved = state.holds.some(h => h.book === Number(bookId) && h.copy && h.reader === currentReader().id);
+        if (avail > 0 || reserved) { await LibraryApi.borrow(bookId); toast("借阅成功", "success"); }
         else { await LibraryApi.reserve(bookId); toast("已登记预约，到书后请留意通知"); }
         await refreshServer();
       } catch (e) {
@@ -256,7 +256,7 @@
     if (activeLoans(reader.id).some((l) => l.book === Number(bookId))) {
       return toast("这本书你已经在借了", "error");
     }
-    const copy = book.copies.find((c) => copyStatus(c.id) === "available");
+    const copy = book.copies.find((c) => copyStatus(c) === "available");
     if (!copy) {
       if (hasHold(reader.id, bookId)) return toast("已经预约过这本书了", "error");
       state.holds.push({ id: ++state.seq, reader: reader.id, book: Number(bookId), copy: null, expires: null, created: today() });
@@ -604,7 +604,7 @@
             <thead><tr><th>条码号</th><th>馆藏地</th><th>状态</th><th>操作</th></tr></thead>
             <tbody>
               ${b.copies.map((c) => {
-                const st = copyStatus(c.id);
+                const st = copyStatus(c);
                 const label = st === "available" ? "在架" : st === "held" ? "预约保留" : "已借出";
                 const tone = st === "available" ? "tag-green" : st === "held" ? "tag-gold" : "tag-gray";
                 return `<tr>
@@ -668,7 +668,9 @@
         <td>${arrived
           ? `<span class="tag tag-gold">已到书</span><span class="t-sub">保留至 ${esc(h.expires || "—")}</span>`
           : `<span class="tag tag-gray">排队中</span>`}</td>
-        <td class="t-actions"><button class="btn-link" data-cancel-hold="${h.id}">取消预约</button></td>
+        <td class="t-actions">
+          ${arrived && SERVER.online ? `<button class="btn-link" data-borrow="${b.id}">领取</button>` : ""}
+          <button class="btn-link" data-cancel-hold="${h.id}">取消预约</button></td>
       </tr>`;
     }).join("");
 
@@ -968,6 +970,40 @@
 
   /* ---------------- 事件 ---------------- */
 
+  function lendToReader(bookId) {
+    const book = bookById(bookId);
+    const readers = READERS.filter(r => r.role === "reader" && r.active);
+    if (!SERVER.online || !book || !readers.length) return toast("请连接服务器并添加有效读者", "error");
+    const dialog = document.createElement("dialog");
+    dialog.className = "lend-dialog";
+    dialog.innerHTML = `<form>
+      <h2>办理借出</h2>
+      <p>${esc(book.title)} · ${esc(book.isbn)}</p>
+      <label>读者账号<select required><option value="">请选择读者</option></select></label>
+      <div><button type="button">取消</button><button type="submit">确认借出</button></div>
+    </form>`;
+    const select = dialog.querySelector("select");
+    readers.forEach(r => select.add(new Option(r.name, r.id)));
+    dialog.querySelector("button").onclick = () => dialog.close();
+    dialog.onclose = () => dialog.remove();
+    dialog.querySelector("form").onsubmit = event => {
+      event.preventDefault();
+      withBusy(dialog.querySelector("[type=submit]"), async () => {
+        try {
+          await LibraryApi.lend(Number(bookId), Number(select.value));
+          dialog.close();
+          toast("借出成功", "success");
+          await refreshServer();
+        } catch (err) {
+          dialog.close();
+          toast(err.message, "error");
+        }
+      });
+    };
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+
   async function adminToggle(id, action, label) {
     if (!SERVER.online) return toast("请先连接服务器再执行管理操作", "error");
     try {
@@ -984,7 +1020,7 @@
     if (!t) return;
     e.preventDefault();
     if (t.dataset.borrow) withBusy(t, () => borrow(t.dataset.borrow));
-    else if (t.dataset.adminBorrow) withBusy(t, () => borrow(t.dataset.adminBorrow));
+    else if (t.dataset.adminBorrow) lendToReader(t.dataset.adminBorrow);
     else if (t.dataset.hold) withBusy(t, () => borrow(t.dataset.hold));
     else if (t.dataset.return) withBusy(t, () => returnLoan(t.dataset.return));
     else if (t.dataset.renew) withBusy(t, () => renewLoan(t.dataset.renew));

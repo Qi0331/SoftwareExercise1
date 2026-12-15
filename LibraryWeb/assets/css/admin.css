@@ -465,3 +465,11 @@ button { cursor: pointer; border: 0; background: none; }
   .table { font-size: 12.5px; }
   .table th, .table td { padding: 10px 10px; }
 }
+
+.lend-dialog { width: min(90vw, 420px); border: 0; border-radius: 16px; padding: 28px; color: #163f37; }
+.lend-dialog::backdrop { background: #102f305c; }
+.lend-dialog form { display: grid; gap: 20px; }
+.lend-dialog select { display: block; margin-top: 8px; width: 100%; border: 1px solid #bccfc9; padding: 10px; border-radius: 6px; }
+.lend-dialog form div { display: flex; justify-content: flex-end; gap: 10px; }
+.lend-dialog button { padding: 9px 18px; background: #edf3f1; border: none; border-radius: 6px; cursor: pointer; }
+.lend-dialog [type=submit] { background: #146559; color: white; }

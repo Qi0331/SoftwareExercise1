@@ -16,14 +16,29 @@ function bookTile(row,featured=false){
   tile.onclick=()=>{detailId=row[0];render();window.scrollTo(0,0);};
   return tile;
 }
+function action(card,label,op,id){
+  const button=node('button',label);
+  button.onclick=()=>run(async()=>{
+    await api(op,{id});
+    await refresh();
+    $('message').textContent=label+'成功';
+  });
+  card.append(button);
+}
 function detailPage(row){
   const list=$('list'),back=node('button','‹ 返回'+(page==='home'?'发现':'馆藏'));back.className='back';
   back.onclick=()=>{detailId=null;render();};list.append(back);
   const card=node('article','');card.className='detail';
   card.append(bookCover(row),node('h2',row[2]),node('p',row[3]),node('p','ISBN '+row[1]+' · 可借 '+row[5]+' / '+row[4]+' 册'));
-  for(const [label,op] of (row[5]?[['借阅','borrow']]:[['领取已保留册','borrow'],['预约','reserve']])){
-    const b=node('button',label);b.onclick=()=>run(async()=>{await api(op,{id:row[0]});await refresh();$('message').textContent=label+'成功';});card.append(b);
-  }
+  const hold=snapshot.holds.find(h=>h[5]===row[0]);
+  const borrowed=snapshot.loans.some(l=>l[10]===row[0] && !l[6]);
+  if(!Number(row[9])) card.append(node('p','该书已停止外借'));
+  else if(borrowed) card.append(node('p','你正在借阅这本书'));
+  else if(hold?.[3]) action(card,'领取已保留册','borrow',row[0]);
+  else if(hold) card.append(node('p','已预约，正在排队'));
+  else if(row[5]) action(card,'借阅','borrow',row[0]);
+  else if(row[4]) action(card,'预约','reserve',row[0]);
+  else card.append(node('p','暂无馆藏册'));
   list.append(card,node('h2','内容简介'),node('p',snapshot.media?.[row[0]]?.intro||'这本书尚未录入简介。'));
 }
 async function api(op,fields={}){
@@ -65,22 +80,13 @@ function render(){
     const card=node('article','');
     if(page==='books'){$('list').append(bookTile(row));continue;}
     card.append(node('h3',title));
-    function action(label,op,target=id){
-      const b=node('button',label);
-      b.onclick=()=>run(async()=>{await api(op,{id:target});await refresh();$('message').textContent=label+'成功';});
-      card.append(b);
-    }
-    if(page==='books'){
-      card.append(node('p',row[3]+' · ISBN '+row[1]+' · 可借 '+row[5]+' / '+row[4]+' 册'));
-      action('借阅','borrow');
-      if(!row[5] && row[4])action('预约','reserve');
-    }else if(page==='loans'){
+    if(page==='loans'){
       card.append(node('p',row[8]+' · 馆藏号 '+row[3]+' · 到期 '+row[5]));
-      if(!row[6]){action('续借','renew');action('归还','return');}
+      if(!row[6]){action(card,'续借','renew',id);action(card,'归还','return',id);}
     }else{
       card.append(node('p',row[3]?'可领取 · 馆藏号 '+row[3]+' · 保留至 '+row[4]:'正在排队'));
-      if(row[3]){const b=node('button','前往馆藏领取');b.onclick=()=>{page='books';document.getElementById("search").value=title;render();};card.append(b);}
-      action('取消预约','cancel');
+      if(row[3]) action(card,'领取已保留册','borrow',row[5]);
+      action(card,'取消预约','cancel',id);
     }
     $('list').append(card);
   }
