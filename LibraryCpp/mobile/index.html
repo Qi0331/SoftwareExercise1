@@ -1,1 +1,10 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>校园图书馆 · 读者目录</title><link rel="stylesheet" href="style.css"><body><main><header><h1>校园图书馆</h1><span>读者目录</span></header><form id="login"><h2>读者登录</h2><label>读者账号<input id="name" required autocomplete="username"></label><label>密码<input id="pass" required type="password" autocomplete="current-password"></label><button>登录</button></form><section id="desk" hidden><nav aria-label="页面"><button data-page="home">发现</button><button data-page="books">馆藏</button><button data-page="loans">借阅</button><button data-page="holds">预约</button></nav><input id="search" aria-label="搜索馆藏" placeholder="搜索书名、作者或 ISBN"><div id="list"></div><footer><button id="refresh">刷新数据</button><button id="logout">退出登录</button></footer></section><p id="message" role="status"></p></main><script type="module" src="app.js"></script></body></html>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>校园图书馆 · 读者目录</title><link rel="stylesheet" href="style.css"><body><main><header><h1>校园图书馆</h1><span>读者目录</span></header><form id="login"><h2>读者登录</h2><label>读者账号<input id="name" required autocomplete="username"></label><label>密码<input id="pass" required type="password" autocomplete="current-password"></label><button>登录</button></form><section id="desk" hidden><nav aria-label="页面"><button data-page="home">发现</button><button data-page="books">馆藏</button><button data-page="loans">借阅</button><button data-page="holds">预约</button></nav><div id="filters" hidden>
+<input type="search" id="search" aria-label="搜索馆藏" placeholder="搜索书名、作者或 ISBN">
+<div class="filter-row">
+  <select id="category" aria-label="图书分类"></select>
+  <label><input type="checkbox" id="available">仅看可借</label>
+  <button id="reset" type="button">重置</button>
+</div>
+<small id="resultCount" aria-live="polite"></small>
+</div>
+<div id="list"></div><footer><button id="refresh">刷新数据</button><button id="logout">退出登录</button></footer></section><p id="message" role="status"></p></main><script type="module" src="app.js"></script></body></html>

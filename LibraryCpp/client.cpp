@@ -182,6 +182,36 @@ class Library : public QMainWindow {
     QString token;
     QTabWidget *tabs=new QTabWidget;
     QLineEdit *search=new QLineEdit;
+    QComboBox *categoryFilter=new QComboBox;
+    QCheckBox *availableOnly=new QCheckBox("仅看可借");
+
+    static QString categoryOf(const QJsonArray &row) {
+        QString name=row[6].toString().trimmed();
+        return name.isEmpty()?QStringLiteral("未分类"):name;
+    }
+
+    void updateCategories() {
+        QSignalBlocker block(categoryFilter);
+        const QString selected=categoryFilter->currentData().toString();
+        QSet<QString> names;
+        for(const auto &book:snapshot["books"].toArray()) names.insert(categoryOf(book.toArray()));
+        auto categories=names.values();
+        std::sort(categories.begin(),categories.end(),[](const QString &a,const QString &b){
+            return QString::localeAwareCompare(a,b)<0;
+        });
+        categoryFilter->clear();
+        categoryFilter->addItem("全部分类",QString());
+        for(const auto &name:categories) categoryFilter->addItem(name,name);
+        categoryFilter->setCurrentIndex(qMax(0,categoryFilter->findData(selected)));
+    }
+
+    void resetFilters(const QString &keyword={}) {
+        QSignalBlocker categoryBlock(categoryFilter),stockBlock(availableOnly),searchBlock(search);
+        categoryFilter->setCurrentIndex(0);
+        availableOnly->setChecked(false);
+        search->setText(keyword);
+        renderBookCards();
+    }
     QMap<QString,QTableWidget*> tables;
     QListWidget *bookList=nullptr;
     Object snapshot;
@@ -301,7 +331,8 @@ class Library : public QMainWindow {
             if(row.isEmpty())cover->setProperty("coverIsbn",QVariant{}); else displayCover(row);
         }
         if(row.isEmpty()) {
-            detailTitles[key]->setText("暂无记录");
+            if(key=="books") cover->clear();
+            detailTitles[key]->setText(key=="books"?"没有匹配的图书":"暂无记录");
             detailBodies[key]->clear();
             return;
         }
@@ -335,22 +366,28 @@ class Library : public QMainWindow {
 
     void renderBookCards() {
         if(!bookList) return;
-        int previous=bookList->currentRow();
+        const auto current=bookList->currentItem();
+        int previousId=current?current->data(Qt::UserRole).toJsonArray().at(0).toInt():-1;
+        int selected=0;
+        const QString category=categoryFilter->currentData().toString();
         QSignalBlocker block(bookList);
         bookList->clear();
         const QString needle=search->text().trimmed();
         for(auto value:snapshot["books"].toArray()) {
             auto row=value.toArray();
+            if(!category.isEmpty() && categoryOf(row)!=category) continue;
+            if(availableOnly->isChecked() && (row[5].toInt()<=0 || !row[9].toInt())) continue;
             QStringList words;
             for(int j=1;j<=3;++j) words<<row[j].toString();
             if(!words.join(" ").contains(needle,Qt::CaseInsensitive)) continue;
             auto item=new QListWidgetItem;
             item->setData(Qt::UserRole,row);
             item->setSizeHint(QSize(0,112));
+            if(row[0].toInt()==previousId) selected=bookList->count();
             bookList->addItem(item);
             bookList->setItemWidget(item,new BookCard(row,jacket(row)));
         }
-        if(bookList->count()) bookList->setCurrentRow(qBound(0,previous,bookList->count()-1));
+        if(bookList->count()) bookList->setCurrentRow(selected);
         if(counts.contains("books")) counts["books"]->setText(QString("%1 条记录").arg(bookList->count()));
         updateCardSelection();
         showDetail("books");
@@ -460,7 +497,7 @@ class Library : public QMainWindow {
             return a[0].toInt()>b[0].toInt();
         });
         auto openBook=[this](QString isbn){
-            search->setText(isbn);tabs->setCurrentIndex(1);
+            resetFilters(isbn);tabs->setCurrentIndex(1);
             if(!bookList) return;
             for(int i=0;i<bookList->count();++i) {
                 auto row=bookList->item(i)->data(Qt::UserRole).toJsonArray();
@@ -507,6 +544,7 @@ class Library : public QMainWindow {
 
     void refresh() {
         snapshot=request({{"op","view"},{"token",token}});
+        updateCategories();
         render();
         buildHome();
         statusBar()->showMessage("已更新");
@@ -586,8 +624,22 @@ class Library : public QMainWindow {
         layout->addLayout(top);
         if(key=="books") {
             search->setPlaceholderText("搜索书名、作者或 ISBN");
-            layout->addWidget(search);
-            connect(search,&QLineEdit::textChanged,this,[this]{render();});
+            search->setClearButtonEnabled(true);
+            categoryFilter->setAccessibleName("图书分类");
+            categoryFilter->setMinimumWidth(140);
+            categoryFilter->setMaximumWidth(210);
+            auto filters=new QHBoxLayout;
+            auto reset=new QPushButton("重置");
+            reset->setObjectName("secondary");
+            filters->addWidget(categoryFilter);
+            filters->addWidget(search,1);
+            filters->addWidget(availableOnly);
+            filters->addWidget(reset);
+            layout->addLayout(filters);
+            connect(search,&QLineEdit::textChanged,this,&Library::renderBookCards);
+            connect(categoryFilter,&QComboBox::currentIndexChanged,this,&Library::renderBookCards);
+            connect(availableOnly,&QCheckBox::toggled,this,&Library::renderBookCards);
+            connect(reset,&QPushButton::clicked,this,[this]{resetFilters();});
         }
         QWidget *view=nullptr;
         if(key=="books") {

@@ -103,7 +103,7 @@
       const local = BOOKS.find((x) => x.isbn === isbn) || {};
       return {
         id: id, isbn: isbn, title: title, author: author,
-        category: b[6] || local.category || "未分类",
+        category: b[6]?.trim() || "未分类",
         publisher: b[7] || local.publisher || "—",
         year: b[8] || local.year || "",
         active: Number(b[9]) !== 0,
@@ -375,7 +375,8 @@
     const params = new URLSearchParams(location.search);
     const q = (params.get("q") || "").trim();
     const field = params.get("field") || "any";
-    const cls = params.get("cls") || "";
+    const legacy = {TP3:"计算机", I:"文学", K:"历史", C:"社会科学", F:"经济"};
+    const cls = params.get("category") || legacy[params.get("cls")] || "";
     const onlyAvail = params.get("avail") === "1";
     const sort = params.get("sort") || "match";
 
@@ -386,6 +387,15 @@
       const select = mini.querySelector("select[name=field]");
       if (input) input.value = q;
       if (select) select.value = field;
+      mini.querySelectorAll("input[type=hidden]").forEach(input => input.remove());
+      for (const [key, value] of Object.entries({category:cls, avail:onlyAvail ? "1" : "", sort})) {
+        if (!value) continue;
+        const input = document.createElement("input");
+        input.type = "hidden";
+        input.name = key;
+        input.value = value;
+        mini.append(input);
+      }
     }
 
     const fieldOf = (b) => ({
@@ -395,8 +405,8 @@
 
     let rows = BOOKS.filter((b) => {
       if (q && !String(fieldOf(b)).toLowerCase().includes(q.toLowerCase())) return false;
-      if (cls && !b.cls.startsWith(cls)) return false;
-      if (onlyAvail && availableCount(b.id) === 0) return false;
+      if (cls && categoryOf(b) !== cls) return false;
+      if (onlyAvail && (b.active === false || availableCount(b.id) === 0)) return false;
       return true;
     });
 
@@ -415,7 +425,7 @@
       : `馆藏共 <b>${total}</b> 条书目`;
 
     const qs = (over) => {
-      const p = new URLSearchParams({ q, field, cls, avail: onlyAvail ? "1" : "", sort, page: String(page) });
+      const p = new URLSearchParams({ q, field, category:cls, avail: onlyAvail ? "1" : "", sort, page: String(page) });
       Object.entries(over).forEach(([k, v]) => (v ? p.set(k, v) : p.delete(k)));
       return "search.html?" + p.toString();
     };
@@ -487,32 +497,26 @@
         btn.setAttribute("aria-expanded", String(open));
       });
     }
-    const clsName = { "": "全部分类", TP3: "计算机", I: "文学", K: "历史", C: "社会科学", F: "经济" }[cls] || "全部分类";
+    const clsName = cls || "全部分类";
     const sortName = { match: "匹配度", year: "出版年", title: "题名", avail: "在架数量" }[sort] || "匹配度";
     const value = btn.querySelector(".ft-value");
     if (value) value.textContent = `${clsName} · ${sortName}`;
   }
 
   function renderFacets(cls, onlyAvail, sort, qs) {
-    const groups = [
-      { key: "", label: "全部分类" },
-      { key: "TP3", label: "计算机（TP3）" },
-      { key: "I", label: "文学（I）" },
-      { key: "K", label: "历史（K）" },
-      { key: "C", label: "社会科学（C）" },
-      { key: "F", label: "经济（F）" }
-    ];
+    const categories = [...new Set(BOOKS.map(categoryOf))].sort((a,b) => a.localeCompare(b,"zh"));
+    const groups = [{ key:"", label:"全部分类" }, ...categories.map(name => ({key:name,label:name}))];
     $("#search-facets").innerHTML = `
       <div class="facet">
         <h4>分类</h4>
         <ul>${groups.map((g) => `
-          <li><a class="${g.key === cls ? "on" : ""}" href="${qs({ cls: g.key, page: 1 })}">${g.label}</a></li>`).join("")}
+          <li><a class="${g.key === cls ? "on" : ""}" href="${qs({ category: g.key, page: 1 })}">${esc(g.label)}</a></li>`).join("")}
         </ul>
       </div>
       <div class="facet">
         <h4>筛选</h4>
         <ul>
-          <li><a class="${onlyAvail ? "on" : ""}" href="${qs({ avail: onlyAvail ? "" : "1", page: 1 })}">仅看有在架册</a></li>
+          <li><a class="${onlyAvail ? "on" : ""}" href="${qs({ avail: onlyAvail ? "" : "1", page: 1 })}">仅看可借</a></li>
         </ul>
       </div>
       <div class="facet">

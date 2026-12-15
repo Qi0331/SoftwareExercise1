@@ -68,17 +68,36 @@ function homePage(){
   shelf('经典选读',(snapshot.books||[]).filter(r=>snapshot.media?.[r[0]]?.classic));
   shelf('更多馆藏',books.slice(0,8));
 }
+const categoryOf = row => row[6]?.trim() || '未分类';
+
+function renderCatalog(){
+  const books=snapshot.books||[];
+  const category=$('category');
+  const previous=category.value;
+  const names=[...new Set(books.map(categoryOf))].sort((a,b)=>a.localeCompare(b,'zh'));
+  category.replaceChildren(new Option('全部分类',''),...names.map(name=>new Option(name,name)));
+  if(names.includes(previous)) category.value=previous;
+  const query=$('search').value.trim().toLowerCase();
+  const matches=books.filter(row=>{
+    if(category.value && categoryOf(row)!==category.value) return false;
+    if($('available').checked && (!Number(row[9]) || Number(row[5])<=0)) return false;
+    return row.slice(1,4).join(' ').toLowerCase().includes(query);
+  });
+  $('resultCount').textContent='共 '+matches.length+' 种图书';
+  for(const row of matches) $('list').append(bookTile(row));
+  if(!matches.length) $('list').append(node('p','没有匹配的图书，请调整筛选条件。'));
+}
+
 function render(){
   $('list').replaceChildren();
-  $('search').hidden=page!=='books';
+  $('filters').hidden=page!=='books';
   document.querySelectorAll('[data-page]').forEach(b=>b.setAttribute('aria-current',String(b.dataset.page===page)));
-  if(detailId!==null){const row=snapshot.books?.find(r=>r[0]===detailId);if(row){$('search').hidden=true;detailPage(row);return;}detailId=null;}
+  if(detailId!==null){const row=snapshot.books?.find(r=>r[0]===detailId);if(row){$('filters').hidden=true;detailPage(row);return;}detailId=null;}
   if(page==='home'){homePage();return;}
+  if(page==='books'){renderCatalog();return;}
   for(const row of snapshot[page]||[]){
     const [id,,title]=row;
-    if(page==='books'&&!row.slice(1,4).join(' ').toLowerCase().includes($('search').value.trim().toLowerCase()))continue;
     const card=node('article','');
-    if(page==='books'){$('list').append(bookTile(row));continue;}
     card.append(node('h3',title));
     if(page==='loans'){
       card.append(node('p',row[8]+' · 馆藏号 '+row[3]+' · 到期 '+row[5]));
@@ -98,8 +117,14 @@ $('login').onsubmit=e=>{e.preventDefault();run(async()=>{
 });};
 document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{page=b.dataset.page;detailId=null;render();});
 $('search').oninput=render;
+$('category').onchange=render;
+$('available').onchange=render;
+$('reset').onclick=()=>{
+  $('search').value='';
+  $('category').value='';
+  $('available').checked=false;
+  render();
+};
 $('refresh').onclick=()=>run(refresh);
 $('logout').onclick=()=>location.reload();
 setInterval(()=>{if(token&&!document.hidden&&!$('desk').hidden)run(refresh);},8000);
-
-
