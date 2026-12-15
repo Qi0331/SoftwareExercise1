@@ -64,7 +64,13 @@ function homePage(){
     if(!rows.length)return;
     list.append(node('h2',title));
     const strip=node('div','');strip.className='shelf';
-    rows.forEach(r=>strip.append(bookTile(r)));list.append(strip);
+    for(const row of rows){
+      const tile=bookTile(row);
+      tile.setAttribute('aria-label',row[2]+' · '+row[3]);
+      tile.replaceChildren(tile.firstElementChild);
+      strip.append(tile);
+    }
+    list.append(strip);
   }
   list.append(node('h2','热门借阅 · 全馆累计'));
   const hot=snapshot.hotBooks||[];
@@ -75,6 +81,11 @@ function homePage(){
     const tile=bookTile(book,true);
     tile.classList.add('rank');
     tile.querySelector('span').textContent='第 '+(index+1)+' 名 · '+count+' 次借阅 · '+(book[5]?'可借 '+book[5]+' 册':'查看预约');
+    const bar=node('progress','');
+    bar.max=hot[0][1];
+    bar.value=count;
+    bar.setAttribute('aria-label',book[2]+'借阅次数');
+    tile.append(bar);
     list.append(tile);
   });
   shelf('经典选读',(snapshot.books||[]).filter(r=>snapshot.media?.[r[0]]?.classic));

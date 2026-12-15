@@ -347,33 +347,23 @@
     }
     list.innerHTML = picks.map((id) => {
       const b = bookById(id);
-      const avail = availableCount(id);
-      return `
-        <a class="book-card" href="book.html?id=${b.id}">
-          <div class="book-cover ${b.cover}"><span>${esc(b.title.slice(0, 8))}</span>${coverImage(b)}</div>
-          <div class="book-info">
-            <h5>${esc(b.title)}</h5>
-            <p class="meta">${esc(b.author)}</p>
-            <p class="meta">${esc(b.publisher)} · ${b.year}</p>
-            <p class="meta">${
-              avail > 0
-                ? `<span class="tag tag-green">在架 ${avail} 册</span>`
-                : `<span class="tag tag-gray">全部借出</span>`
-            }</p>
-          </div>
-        </a>`;
+      return `<a class="rec-cover" href="book.html?id=${b.id}" title="${esc(b.title)} · ${esc(b.author)}" aria-label="${esc(b.title)}">
+        <div class="book-cover ${b.cover}"><span>${esc(b.title.slice(0, 8))}</span>${coverImage(b)}</div>
+      </a>`;
     }).join("");
 
     const ranking = $("#reader-ranking");
     if (ranking && SERVER.online && !SERVER.user.admin) {
       $("#reader-hot").hidden = false;
-      ranking.innerHTML = (SERVER.view.hotBooks || []).map(([id,count],i) => {
+      const hot = SERVER.view.hotBooks || [];
+      ranking.innerHTML = hot.map(([id,count],i) => {
         const b = bookById(id);
         const stock = availableCount(id);
         return `<a href="book.html?id=${id}"><b>${i+1}</b>
           <div class="book-cover ${b.cover}"><span>${esc(b.title)}</span>${coverImage(b)}</div>
-          <div><strong>${esc(b.title)}</strong><p>${esc(b.author)}</p>
-          <small>${count} 次借阅 · ${stock ? "可借 "+ stock +" 册" : "查看预约"}</small></div></a>`;
+          <strong>${esc(b.title)}</strong>
+          <progress aria-label="累计借阅次数" max="${hot[0][1]}" value="${count}"></progress>
+          <small>${count} 次借阅 · ${stock ? "可借 "+ stock +" 册" : "查看预约"}</small></a>`;
       }).join("") || "暂无借阅记录";
     }
     const stats = $("#home-stats");

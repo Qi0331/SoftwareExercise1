@@ -531,29 +531,60 @@ class Library : public QMainWindow {
         heading("热门借阅 · 全馆累计");
         auto hot=snapshot["hotBooks"].toArray();
         if(hot.isEmpty()) stack->addWidget(new QLabel("暂无借阅记录"));
-        auto chart=new QGridLayout;
-        chart->setHorizontalSpacing(16);
-        chart->setVerticalSpacing(8);
+        auto chart=new QVBoxLayout;
+        chart->setSpacing(3);
         stack->addLayout(chart);
+        int peak=hot.isEmpty()?1:qMax(1,hot.first().toArray()[1].toInt());
         for(int i=0;i<hot.size();++i) {
             const auto entry=hot[i].toArray();
             const auto book=byId.value(entry[0].toInt());
             if(book.isEmpty()) continue;
+            const QString title=book[2].toString();
+            const int stock=book[5].toInt(), count=entry[1].toInt();
+            const QString availability=stock?QString("可借 %1 册").arg(stock):"查看预约";
             auto button=new QToolButton;
             button->setObjectName("rankBook");
-            button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-            button->setIcon(QIcon(jacket(book)));
-            button->setIconSize(QSize(50,68));
             button->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
-            const auto title=book[2].toString();
-            const auto stock=book[5].toInt();
-            QString availability=stock?QString("可借 %1 册").arg(stock):"已借完 · 查看预约";
-            button->setText(QString("  %1   %2\n  %3 次借阅   ·   %4").arg(i+1)
-                .arg(button->fontMetrics().elidedText(title,Qt::ElideRight,245).replace("&","&&"))
-                .arg(entry[1].toInt()).arg(availability));
+            button->setFixedHeight(58);
+            button->setCursor(Qt::PointingHandCursor);
             button->setToolTip(title+" · "+book[3].toString());
+            button->setAccessibleName(QString("第 %1 名，%2，借阅 %3 次，%4").arg(i+1).arg(title).arg(count).arg(availability));
+            auto line=new QHBoxLayout(button);
+            line->setContentsMargins(16,5,18,5);
+            line->setSpacing(14);
+            auto rank=new QLabel(QString::number(i+1));
+            rank->setObjectName(i<3?"leader":"rank");
+            rank->setFixedWidth(28);
+            rank->setAlignment(Qt::AlignCenter);
+            line->addWidget(rank);
+            auto art=new QLabel;
+            art->setFixedSize(34,46);
+            art->setAlignment(Qt::AlignCenter);
+            displayCover(book,art);
+            line->addWidget(art);
+            auto name=new QLabel;
+            name->setTextFormat(Qt::PlainText);
+            name->setFixedWidth(210);
+            name->setText(name->fontMetrics().elidedText(title,Qt::ElideRight,206));
+            line->addWidget(name);
+            auto bar=new QProgressBar;
+            bar->setRange(0,peak);
+            bar->setValue(count);
+            bar->setTextVisible(false);
+            bar->setFixedHeight(12);
+            line->addWidget(bar,1);
+            auto number=new QLabel(QString("%1 次").arg(count));
+            number->setFixedWidth(80);
+            number->setAlignment(Qt::AlignRight|Qt::AlignVCenter);
+            line->addWidget(number);
+            auto status=new QLabel(availability);
+            status->setFixedWidth(94);
+            status->setAlignment(Qt::AlignCenter);
+            line->addWidget(status);
+            for(auto child:button->findChildren<QWidget*>())
+                child->setAttribute(Qt::WA_TransparentForMouseEvents);
             connect(button,&QToolButton::clicked,this,[openBook,book]{openBook(book[1].toString());});
-            chart->addWidget(button,i/2,i%2);
+            chart->addWidget(button);
         }
         QList<QJsonArray> classics;
         for(auto book:books)if(book.toArray()[9].toInt() && media(book.toArray()[0].toInt())["classic"].toBool())classics.append(book.toArray());
@@ -564,11 +595,14 @@ class Library : public QMainWindow {
             for(int i=0;i<items.size();++i){
                 const auto row=items[i];
                 auto tile=new QToolButton(sheet);tile->setObjectName("shelfTile");
-                tile->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-                tile->setText(tile->fontMetrics().elidedText(row[2].toString(),Qt::ElideRight,150));tile->setToolTip(row[2].toString()+" · "+row[3].toString());
-                QLabel art;art.setFixedSize(105,145);displayCover(row,&art);
-                tile->setIcon(QIcon(art.pixmap()));tile->setIconSize(art.size());
-                grid->addWidget(tile,i/4,i%4);
+                tile->setToolButtonStyle(Qt::ToolButtonIconOnly);
+                tile->setToolTip(row[2].toString()+" · "+row[3].toString());
+                tile->setAccessibleName(tile->toolTip());
+                tile->setCursor(Qt::PointingHandCursor);
+                tile->setFixedSize(128,174);
+                tile->setIconSize(QSize(120,166));
+                tile->setIcon(QIcon(jacket(row)));
+                grid->addWidget(tile,i/5,i%5,Qt::AlignCenter);
                 connect(tile,&QToolButton::clicked,this,[openBook,row]{openBook(row[1].toString());});
             }
         };
@@ -1127,10 +1161,15 @@ int main(int argc,char **argv) {
         QFrame#feature {background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #103e36,stop:1 #236f5e);border-radius:12px;}
         QFrame#feature QLabel {background:transparent;color:#ffffff;}
 
-        QToolButton#rankBook {background:white;border:1px solid #d9e5df;border-radius:10px;padding:9px;color:#163f35;}
-        QToolButton#rankBook:hover {background:#eaf5ef;border-color:#116953;}
-        QToolButton#shelfTile {background:white;border:1px solid #d9e5df;border-radius:10px;padding:10px;color:#333333;}
-        QToolButton#shelfTile:hover {border:1px solid #116953;background:#eaf5ef;}
+        QToolButton#rankBook {background:white;border:0;border-radius:7px;}
+        QToolButton#rankBook:hover, QToolButton#rankBook:focus {background:#e3f2eb;}
+        QToolButton#rankBook QLabel {background:transparent;color:#193e35;}
+        QLabel#leader {font:bold 14pt "Segoe UI";color:#9a621a;}
+        QLabel#rank {font:bold 12pt "Segoe UI";color:#647e75;}
+        QToolButton#rankBook QProgressBar {background:#e2eee9;border:0;border-radius:6px;}
+        QToolButton#rankBook QProgressBar::chunk {background:#208168;border-radius:6px;}
+        QToolButton#shelfTile {background:transparent;border:1px solid transparent;padding:0;}
+        QToolButton#shelfTile:hover, QToolButton#shelfTile:focus {border-color:#116953;}
         QPushButton#bookLink {background:transparent;color:#116953;padding:3px;}
         QPushButton#bookLink:hover {text-decoration:underline;}
 

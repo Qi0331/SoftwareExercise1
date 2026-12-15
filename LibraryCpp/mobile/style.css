@@ -39,3 +39,8 @@ main{padding-bottom:105px}#desk nav{position:fixed;bottom:0;left:0;right:0;z-ind
 .heroTile.rank .jacket { width:56px; height:78px; }
 .heroTile.rank strong { font-size:16px; }
 .heroTile.rank span { font-size:13px; color:#116953; }
+
+.shelf .shelfTile { flex:0 0 100px; width:100px; padding:0; margin:0; background:transparent; border-radius:0; }
+.shelf .jacket { margin:0; }
+.heroTile.rank .jacket { grid-row:1 / 5; }
+.heroTile.rank progress { grid-column:2; width:100%; height:12px; accent-color:#208168; }

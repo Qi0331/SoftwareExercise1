@@ -108,24 +108,9 @@
   grid-template-columns: repeat(3, 1fr);
   gap: 12px 20px;
 }
-.rec-grid .book-card {
-  padding: 14px;
-  border-radius: var(--r-card);
-  border: 1px solid transparent;
-  transition: background .24s var(--ease), box-shadow .24s var(--ease),
-              border-color .24s var(--ease), transform .24s var(--ease);
-}
-.rec-grid .book-card:hover {
-  background: #fff;
-  border-color: var(--line);
-  box-shadow: var(--shadow-md);
-  transform: translateY(-2px);
-}
-.rec-grid .book-card:hover .book-cover { transform: scale(1.03); }
-.rec-grid .book-cover { width: 78px; height: 110px; }
-.rec-grid .book-info h5 { font-size: 16px; }
-.rec-grid .book-info .meta { font-size: 12.5px; }
-.rec-grid .tag { height: 22px; font-size: 11.5px; }
+.rec-grid .rec-cover { justify-self:center; align-self:center; }
+.rec-grid .rec-cover:hover .book-cover { transform:translateY(-3px); }
+.rec-grid .rec-cover .book-cover { width:clamp(95px,11vw,132px); height:clamp(133px,15.4vw,185px); }
 
 /* ---------- 检索页 ---------- */
 
@@ -492,10 +477,6 @@
   .home-stats .stat .num { font-size: 23px; }
   .rec-block { padding: 44px 0 52px; }
   .rec-grid { grid-template-columns: repeat(2, 1fr); gap: 8px; }
-  .rec-grid .book-card { padding: 10px; }
-  .rec-grid .book-cover { width: 66px; height: 92px; }
-  .rec-grid .book-info h5 { font-size: 14.5px; }
-  .rec-grid .book-info .meta:nth-of-type(2) { display: none; }
 
   .facets { grid-template-columns: 1fr; gap: 16px; }
   .facets-toggle { display: flex; }
@@ -546,9 +527,7 @@
 }
 
 @media (max-width: 520px) {
-  .rec-grid { grid-template-columns: 1fr; }
-  .rec-grid .book-info .meta:nth-of-type(2),
-  .rec-grid .book-info .meta:nth-of-type(3) { display: block; }
+  .rec-grid { grid-template-columns: repeat(2, 1fr); }
   .home-stats { grid-template-columns: 1fr 1fr; }
   .result-item .book-cover { width: 68px; height: 96px; }
   .detail-cover { width: 128px; height: 181px; }
