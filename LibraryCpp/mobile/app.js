@@ -66,6 +66,17 @@ function homePage(){
     const strip=node('div','');strip.className='shelf';
     rows.forEach(r=>strip.append(bookTile(r)));list.append(strip);
   }
+  list.append(node('h2','热门借阅 · 全馆累计'));
+  const hot=snapshot.hotBooks||[];
+  if(!hot.length) list.append(node('p','暂无借阅记录'));
+  hot.forEach(([id,count],index)=>{
+    const book=byId.get(id);
+    if(!book)return;
+    const tile=bookTile(book,true);
+    tile.classList.add('rank');
+    tile.querySelector('span').textContent='第 '+(index+1)+' 名 · '+count+' 次借阅 · '+(book[5]?'可借 '+book[5]+' 册':'查看预约');
+    list.append(tile);
+  });
   shelf('经典选读',(snapshot.books||[]).filter(r=>snapshot.media?.[r[0]]?.classic));
   shelf('你可能也喜欢',books);
 }

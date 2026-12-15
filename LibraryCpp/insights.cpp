@@ -45,6 +45,20 @@ void addRecommendations(Object &view) {
         auto row=value.toArray();
         popularity.insert(row[0].toInt(),row[1].toInt());
     }
+    QList<int> trending;
+    for(auto value:books) {
+        auto book=value.toArray();
+        int id=book[0].toInt();
+        if(book[9].toInt() && book[4].toInt()>0 && popularity.value(id)>0)
+            trending.append(id);
+    }
+    std::stable_sort(trending.begin(),trending.end(),[&](int a,int b){
+        return popularity.value(a)>popularity.value(b);
+    });
+    Array hot;
+    for(int id:trending.mid(0,10)) hot.append(QJsonValue(Array{id,popularity.value(id)}));
+    view["hotBooks"]=hot;
+
     QList<int> candidates;
     for(auto value:books) {
         auto book=value.toArray();
